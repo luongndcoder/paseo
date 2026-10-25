@@ -8,6 +8,7 @@ PASEO_DIR="${PASEO_DIR:-$DEFAULT_PASEO_DIR}"
 SLP_DIR="$WORKSPACE_DIR/paseo-slp"
 ZEROSUB_DIR="$WORKSPACE_DIR/zerosub"
 VOICE_VI_DIR="$WORKSPACE_DIR/paseo-voice-vi"
+GO_POOL_DIR="$WORKSPACE_DIR/opencode-go-pool"
 PLANTUML_DIR="$WORKSPACE_DIR/paseo-plugin-plantuml"
 
 echo "==> [1/6] Cloning ecosystem repositories into $WORKSPACE_DIR ..."
@@ -27,6 +28,10 @@ fi
 
 if [ ! -d "$PLANTUML_DIR/.git" ]; then
   git clone https://github.com/luongndcoder/paseo-plugin-plantuml.git "$PLANTUML_DIR"
+fi
+
+if [ ! -d "$GO_POOL_DIR" ]; then
+  git clone https://github.com/luongndcoder/opencode-go-pool.git "$GO_POOL_DIR"
 fi
 
 if [ ! -d "$VOICE_VI_DIR" ]; then
