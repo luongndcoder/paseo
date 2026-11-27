@@ -79,10 +79,12 @@ export function hasDesktopOpenTargetsBridge(): boolean {
   return getDesktopEditorBridge() !== null;
 }
 
-export async function listDesktopOpenTargets(): Promise<DesktopOpenTarget[]> {
+export async function listDesktopOpenTargets(
+  input: { workspacePath?: string } = {},
+): Promise<DesktopOpenTarget[]> {
   const bridge = getDesktopEditorBridge();
   if (bridge) {
-    return await bridge.listTargets();
+    return await bridge.listTargets(input);
   }
   const client = getActiveDaemonClient();
   if (!client) {
@@ -142,19 +144,28 @@ export async function openDesktopTarget(input: OpenDesktopTargetInput): Promise<
   }
 }
 
-export function useDesktopOpenTargets(input: { isLocalExecution: boolean }) {
+/**
+ * Pass `workspacePath` whenever it is known. Project-specific targets such as
+ * Xcode are only listed for workspaces they can actually open, so callers that
+ * omit it get the workspace-agnostic targets only.
+ */
+export function useDesktopOpenTargets(input: {
+  isLocalExecution: boolean;
+  workspacePath?: string;
+}) {
   const hasBridge = hasDesktopOpenTargetsBridge();
   const hasConnectedSessionClient = useSessionStore((state) =>
     Object.values(state.sessions).some((session) => Boolean(session?.client)),
   );
   const canListTargets =
     (hasBridge || (isWeb && hasConnectedSessionClient)) && input.isLocalExecution;
+  const workspacePath = input.workspacePath?.trim() ?? "";
   const query = useQuery({
-    queryKey: ["desktop-open-targets", hasBridge ? "bridge" : "daemon"],
+    queryKey: ["desktop-open-targets", hasBridge ? "bridge" : "daemon", workspacePath],
     enabled: canListTargets,
     staleTime: 60_000,
     retry: false,
-    queryFn: listDesktopOpenTargets,
+    queryFn: () => listDesktopOpenTargets(workspacePath ? { workspacePath } : {}),
   });
   const targets = selectDesktopOpenTargets({
     canListTargets,

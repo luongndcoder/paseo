@@ -15,6 +15,6 @@
   "categories": ["providers", "ai-agents", "developer-tools"],
   "repository": "https://github.com/luongndcoder/paseo",
   "requirements": {
-    "paseo": ">=0.10.0"
+    "paseo": ">=0.16.2"
   }
 }

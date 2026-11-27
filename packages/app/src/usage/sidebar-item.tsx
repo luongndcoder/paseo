@@ -7,22 +7,22 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
-import {
-  Pressable,
-  Text,
-  View,
-  type LayoutChangeEvent,
-  type PressableStateCallbackType,
-} from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { TriangleAlert } from "lucide-react-native";
+import { Text, View, type LayoutChangeEvent, type PressableStateCallbackType } from "react-native";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { PressHighlight } from "@/components/ui/press-highlight";
+import type { Theme } from "@/styles/theme";
+import { useRetainedPanelActive } from "@/components/retained-panel";
+import { useAppVisible } from "@/hooks/use-app-visible";
 import { pluginScreensHostKey, rememberPluginContributionHost } from "@/plugins/contribution-host";
 import { useInstalledPlugin, usePluginInstallations } from "@/plugins/registry";
 import { buildPluginSurfaceRoute } from "@/plugins/routes";
 import { builtinSidebarNavLabelKey } from "@/sidebar-nav/model";
-import { useUsagePreferences } from "./display";
+import { useUsageDisplay } from "./display";
+import { useUsageInSidebar } from "./in-sidebar";
+import { useFetchQuery } from "@/data/query";
 import { formatPct } from "./format";
 import { useUsageHostId } from "./hosts";
 import { useUsageHostReports } from "./queries";
@@ -83,6 +83,36 @@ function toneFromUsedPercent(usedPercent: number): UsageTone {
   return "default";
 }
 
+function zeroSubWindowShortLabel(id: string, label: string): string | null {
+  const lowerId = id.toLowerCase();
+  const lowerLabel = label.toLowerCase();
+  if (lowerId === "five_hour" || lowerId === "primary" || lowerLabel === "5-hour") {
+    return "5h";
+  }
+  if (
+    lowerId === "seven_day" ||
+    lowerId === "weekly" ||
+    lowerId === "secondary" ||
+    lowerLabel === "weekly"
+  ) {
+    return "wk";
+  }
+  return null;
+}
+
+/** The account a family's summary shows: the default ready account with windows when possible. */
+function pickZeroSubActiveAccount(
+  familyAccounts: ZeroSubAccountView[],
+): ZeroSubAccountView | undefined {
+  return (
+    familyAccounts.find((a) => a.isDefault && a.status === "ready" && a.usage?.windows?.length) ??
+    familyAccounts.find((a) => a.status === "ready" && a.usage?.windows?.length) ??
+    familyAccounts.find((a) => a.isDefault && a.usage?.windows?.length) ??
+    familyAccounts.find((a) => a.usage?.windows?.length) ??
+    familyAccounts[0]
+  );
+}
+
 function resolveZeroSubPinnedUsage(
   state: ZeroSubStateView | null | undefined,
   displayAs: "used" | "remaining",
@@ -101,30 +131,14 @@ function resolveZeroSubPinnedUsage(
     );
     if (familyAccounts.length === 0) continue;
 
-    const activeAccount =
-      familyAccounts.find((a) => a.isDefault && a.status === "ready" && a.usage?.windows?.length) ??
-      familyAccounts.find((a) => a.status === "ready" && a.usage?.windows?.length) ??
-      familyAccounts.find((a) => a.isDefault && a.usage?.windows?.length) ??
-      familyAccounts.find((a) => a.usage?.windows?.length) ??
-      familyAccounts[0];
+    const activeAccount = pickZeroSubActiveAccount(familyAccounts);
+    if (!activeAccount) continue;
 
     const rawWindows = activeAccount?.usage?.windows ?? [];
     const summaryWindows: PinnedUsageWindow[] = [];
 
     for (const w of rawWindows) {
-      const lowerId = w.id.toLowerCase();
-      const lowerLabel = w.label.toLowerCase();
-      let shortLabel: string | null = null;
-      if (lowerId === "five_hour" || lowerId === "primary" || lowerLabel === "5-hour") {
-        shortLabel = "5h";
-      } else if (
-        lowerId === "seven_day" ||
-        lowerId === "weekly" ||
-        lowerId === "secondary" ||
-        lowerLabel === "weekly"
-      ) {
-        shortLabel = "wk";
-      }
+      const shortLabel = zeroSubWindowShortLabel(w.id, w.label);
       if (!shortLabel) continue;
 
       const used = Math.min(100, Math.max(0, w.usedPercent));
@@ -134,6 +148,7 @@ function resolveZeroSubPinnedUsage(
         key: `zerosub-${activeAccount.id}/${w.id}`,
         label: `ZeroSub ${label} (${activeAccount.label}) ${w.label} ${percentText} ${meaning}`,
         shortLabel,
+        compactLabel: shortLabel,
         percent,
         percentText,
         tone: toneFromUsedPercent(used),
@@ -148,6 +163,7 @@ function resolveZeroSubPinnedUsage(
         key: `zerosub-${family}-${activeAccount.id}`,
         icon,
         accountBadge,
+        hasError: false,
         windows: summaryWindows,
       });
     }
@@ -155,14 +171,14 @@ function resolveZeroSubPinnedUsage(
   return sources;
 }
 
-/** Each summary window with data on the usage host, under its source; empty while none has. */
-function useUsageSummary(): readonly PinnedUsageSource[] {
-  const { t } = useTranslation();
-  const { preferences } = useUsagePreferences();
-  const hostId = useUsageHostId();
+/**
+ * ZeroSub's multi-account summary, or null when ZeroSub is not installed or has no usage
+ * windows. The sidebar prefers it over the built-in single-account sources.
+ */
+function useZeroSubUsageSummary(displayAs: "used" | "remaining"): PinnedUsageSource[] | null {
   const zeroSubPlugin = useZeroSubPlugin();
 
-  const zeroSubQuery = useQuery({
+  const zeroSubQuery = useFetchQuery({
     queryKey: ["zerosub-sidebar-state", zeroSubPlugin?.serverId],
     queryFn: async () => {
       if (!zeroSubPlugin) return null;
@@ -171,20 +187,40 @@ function useUsageSummary(): readonly PinnedUsageSource[] {
       })) as ZeroSubStateView;
     },
     enabled: Boolean(zeroSubPlugin),
+    dataShape: "value",
+    staleTimeMs: 10_000,
     refetchInterval: 15_000,
-    staleTime: 10_000,
   });
 
-  // Only poll built-in single-account usage sources when ZeroSub is not installed
-  const reports = useUsageHostReports(zeroSubPlugin ? null : hostId);
-
   return useMemo(() => {
-    if (zeroSubPlugin && zeroSubQuery.data) {
-      const zeroSubSources = resolveZeroSubPinnedUsage(zeroSubQuery.data, preferences.displayAs);
-      if (zeroSubSources.length > 0) return zeroSubSources;
-    }
-    return resolvePinnedUsage(reports, preferences, t);
-  }, [preferences, reports, t, zeroSubPlugin, zeroSubQuery.data]);
+    if (!zeroSubPlugin || !zeroSubQuery.data) return null;
+    const zeroSubSources = resolveZeroSubPinnedUsage(zeroSubQuery.data, displayAs);
+    return zeroSubSources.length > 0 ? zeroSubSources : null;
+  }, [displayAs, zeroSubPlugin, zeroSubQuery.data]);
+}
+
+const ThemedTriangleAlert = withUnistyles(TriangleAlert);
+const errorIconColor = (theme: Theme) => ({ color: theme.colors.statusDanger });
+
+/** Each summary window with data on the usage host, under its source; empty while none has. */
+export function useUsageSummary(): readonly PinnedUsageSource[] {
+  const { t } = useTranslation();
+  const active = useRetainedPanelActive();
+  const isAppVisible = useAppVisible();
+  const { inSidebar } = useUsageInSidebar();
+  const serverId = useUsageHostId();
+  const zeroSubPlugin = useZeroSubPlugin();
+  const reports = useUsageHostReports({
+    // Only poll built-in single-account usage sources when ZeroSub is not installed.
+    serverId: inSidebar && !zeroSubPlugin ? serverId : null,
+    shouldPoll: active && inSidebar && isAppVisible,
+  });
+  const { preferences } = useUsageDisplay(reports);
+  const zeroSubSources = useZeroSubUsageSummary(preferences.displayAs);
+  return useMemo(
+    () => zeroSubSources ?? resolvePinnedUsage(reports, preferences, t),
+    [preferences, reports, t, zeroSubSources],
+  );
 }
 
 /** Whether the sidebar Usage item has anything to show. */
@@ -197,14 +233,20 @@ export function useHasUsageSummary(): boolean {
  * while no summary window has data, since the footer's Usage icon already opens Usage.
  * Pressing it opens ZeroSub (when installed) or the Usage modal.
  */
-export function UsageSidebarItem() {
+export function UsageSidebarItem({ sources }: { sources: readonly PinnedUsageSource[] }) {
   const { t } = useTranslation();
   const zeroSubPlugin = useZeroSubPlugin();
   const label = zeroSubPlugin ? "ZeroSub" : t(builtinSidebarNavLabelKey("usage"));
   const openUsage = useOpenSidebarUsage();
-  const sources = useUsageSummary();
   if (sources.length === 0) return null;
-  return <PinnedUsageTrigger label={label} sources={sources} onPress={openUsage} />;
+  return (
+    <PinnedUsageTrigger
+      label={label}
+      sources={sources}
+      errorLabel={t("providerUsage.refreshFailed")}
+      onPress={openUsage}
+    />
+  );
 }
 
 const OpenSidebarUsageContext = createContext<(() => void) | null>(null);
@@ -250,13 +292,19 @@ export function useOpenSidebarUsage(): () => void {
   return openUsage;
 }
 
-function pinnedUsageLabel(label: string, sources: readonly PinnedUsageSource[]): string {
+function pinnedUsageLabel(
+  label: string,
+  sources: readonly PinnedUsageSource[],
+  errorLabel: string,
+): string {
   const windows = sources.flatMap((source) => source.windows);
-  return `${label}: ${windows.map((window) => window.label).join(", ")}`;
+  const summary = windows.map((window) => window.label).join(", ");
+  const error = sources.some((source) => source.hasError) ? `, ${errorLabel}` : "";
+  return `${label}: ${summary}${error}`;
 }
 
 function triggerStyle({ hovered }: PressableStateCallbackType & { hovered?: boolean }) {
-  return hovered ? [styles.trigger, styles.triggerHovered] : styles.trigger;
+  return [styles.trigger, hovered && styles.triggerHovered];
 }
 
 function layoutWidth(event: LayoutChangeEvent): number {
@@ -265,20 +313,23 @@ function layoutWidth(event: LayoutChangeEvent): number {
 
 /**
  * One line: each account's icon, then per window a meter and "31% 5h". Off-screen copies measure
- * the line with labels and with percents alone; the richest layout that fits is shown, and what
- * it leaves out takes no space at all.
+ * the line with full labels, bare period shorthands, and percents alone; the richest layout that
+ * fits is shown, and what it leaves out takes no space at all.
  */
 function PinnedUsageTrigger({
   label,
   sources,
+  errorLabel,
   onPress,
 }: {
   label: string;
   sources: readonly PinnedUsageSource[];
+  errorLabel: string;
   onPress: () => void;
 }) {
   const [available, setAvailable] = useState<number | null>(null);
   const [labelsWidth, setLabelsWidth] = useState<number | null>(null);
+  const [compactWidth, setCompactWidth] = useState<number | null>(null);
   const [percentsWidth, setPercentsWidth] = useState<number | null>(null);
   const handleAvailableLayout = useCallback((event: LayoutChangeEvent) => {
     setAvailable(layoutWidth(event));
@@ -286,21 +337,26 @@ function PinnedUsageTrigger({
   const handleLabelsLayout = useCallback((event: LayoutChangeEvent) => {
     setLabelsWidth(layoutWidth(event));
   }, []);
+  const handleCompactLayout = useCallback((event: LayoutChangeEvent) => {
+    setCompactWidth(layoutWidth(event));
+  }, []);
   const handlePercentsLayout = useCallback((event: LayoutChangeEvent) => {
     setPercentsWidth(layoutWidth(event));
   }, []);
   const layout = choosePinnedUsageLayout({
     available,
     labelsWidth,
+    compactWidth,
     percentsWidth,
     windowCount: sources.reduce((count, source) => count + source.windows.length, 0),
   });
   return (
-    <Pressable
+    <PressHighlight
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={pinnedUsageLabel(label, sources)}
+      accessibilityLabel={pinnedUsageLabel(label, sources, errorLabel)}
       style={triggerStyle}
+      highlightStyle={styles.triggerPressed}
       testID="sidebar-usage"
     >
       <View style={styles.line} onLayout={handleAvailableLayout}>
@@ -316,12 +372,21 @@ function PinnedUsageTrigger({
         <View style={styles.measured} onLayout={handleLabelsLayout}>
           <PinnedUsageLine sources={sources} layout="labels" measuring />
         </View>
+        <View style={styles.measured} onLayout={handleCompactLayout}>
+          <PinnedUsageLine sources={sources} layout="compact" measuring />
+        </View>
         <View style={styles.measured} onLayout={handlePercentsLayout}>
           <PinnedUsageLine sources={sources} layout="percents" measuring />
         </View>
       </View>
-    </Pressable>
+    </PressHighlight>
   );
+}
+
+function windowSuffix(window: PinnedUsageWindow, layout: PinnedUsageLayout): string {
+  if (layout === "percents") return "";
+  if (layout === "compact") return window.compactLabel;
+  return window.shortLabel;
 }
 
 /**
@@ -340,7 +405,7 @@ function PinnedUsageLine({
   return sources.map((source, sourceIndex) => (
     <Fragment key={source.key}>
       <View
-        style={[styles.sourceIconRow, sourceIndex === 0 ? null : styles.sourceGap]}
+        style={[styles.source, sourceIndex === 0 ? null : styles.sourceGap]}
         testID={measuring ? undefined : "sidebar-usage-source"}
       >
         <UsageSourceIcon svg={source.icon} size={14} />
@@ -349,19 +414,22 @@ function PinnedUsageLine({
             {source.accountBadge}
           </Text>
         ) : null}
+        {source.hasError ? (
+          <ThemedTriangleAlert
+            size={12}
+            uniProps={errorIconColor}
+            testID={measuring ? undefined : "sidebar-usage-error"}
+          />
+        ) : null}
       </View>
       {source.windows.map((window, windowIndex) => {
         const leadStyle = windowIndex === 0 ? styles.iconGap : styles.windowGap;
+        const suffix = windowSuffix(window, layout);
         return (
           <Fragment key={window.key}>
             {layout === "meters" ? (
               <View style={[styles.meterSlot, leadStyle]}>
-                <UsageMeter
-                  percent={window.percent}
-                  tone={window.tone}
-                  quiet
-                  style={styles.meter}
-                />
+                <UsageMeter percent={window.percent} tone={window.tone} quiet />
               </View>
             ) : null}
             <Text
@@ -370,9 +438,7 @@ function PinnedUsageLine({
               testID={measuring ? undefined : "sidebar-usage-pinned-window"}
             >
               {window.percentText}
-              {layout === "percents" || window.shortLabel === "" ? null : (
-                <Text style={styles.windowLabel}>{` ${window.shortLabel}`}</Text>
-              )}
+              {suffix === "" ? null : <Text style={styles.windowLabel}>{` ${suffix}`}</Text>}
             </Text>
           </Fragment>
         );
@@ -396,6 +462,9 @@ const styles = StyleSheet.create((theme) => ({
   triggerHovered: {
     backgroundColor: theme.colors.surfaceSidebarHover,
   },
+  triggerPressed: {
+    backgroundColor: theme.colors.surface2,
+  },
   line: {
     flex: 1,
     minWidth: 0,
@@ -416,10 +485,10 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
   },
-  sourceIconRow: {
+  source: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 3,
+    gap: theme.spacing[1],
   },
   accountBadge: {
     fontSize: 10,
@@ -443,10 +512,6 @@ const styles = StyleSheet.create((theme) => ({
     flexBasis: 0,
     minWidth: MIN_METER_WIDTH,
     marginRight: METER_GAP,
-  },
-  meter: {
-    height: 6,
-    borderRadius: 3,
   },
   percent: {
     flexShrink: 0,
