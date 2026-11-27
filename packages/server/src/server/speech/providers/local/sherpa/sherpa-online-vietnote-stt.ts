@@ -17,7 +17,7 @@ import type {
 } from "../../../speech-provider.js";
 import { loadSherpaOnnxNode } from "./sherpa-onnx-node-loader.js";
 
-export interface SherpaOnlineNemotronSttConfig {
+export interface SherpaOnlineVietNoteSttConfig {
   modelDir?: string;
   encoderPath?: string;
   decoderPath?: string;
@@ -40,10 +40,11 @@ interface SherpaOnlineRecognizerInstance {
 }
 
 const DEFAULT_SAMPLE_RATE = 16000;
-const DEFAULT_FEATURE_DIM = 128;
+// VietNote Zipformer2 uses the standard 80-dim log-Mel frontend (see VietNote ASR recipe).
+const DEFAULT_FEATURE_DIM = 80;
 const RIGHT_CONTEXT_FLUSH_SECONDS = 0.6;
 
-export function normalizeNemotronLanguage(language?: string | null): string {
+export function normalizeVietNoteLanguage(language?: string | null): string {
   const trimmed = language?.trim().toLowerCase();
   if (!trimmed) {
     return "vi";
@@ -177,15 +178,15 @@ function resampleLinear(
   return out;
 }
 
-export class SherpaOnlineNemotronEngine {
+export class SherpaOnlineVietNoteEngine {
   private readonly logger: pino.Logger;
-  private readonly config: Required<Omit<SherpaOnlineNemotronSttConfig, "modelDir">> & {
+  private readonly config: Required<Omit<SherpaOnlineVietNoteSttConfig, "modelDir">> & {
     modelDir?: string;
   };
   private recognizer: SherpaOnlineRecognizerInstance | null = null;
 
-  constructor(config: SherpaOnlineNemotronSttConfig, logger: pino.Logger) {
-    this.logger = logger.child({ component: "sherpa-online-nemotron-engine" });
+  constructor(config: SherpaOnlineVietNoteSttConfig, logger: pino.Logger) {
+    this.logger = logger.child({ component: "sherpa-online-vietnote-engine" });
     const baseDir = config.modelDir ?? "";
     this.config = {
       modelDir: config.modelDir,
@@ -196,7 +197,7 @@ export class SherpaOnlineNemotronEngine {
       numThreads: config.numThreads ?? 4,
       sampleRate: config.sampleRate ?? DEFAULT_SAMPLE_RATE,
       featureDim: config.featureDim ?? DEFAULT_FEATURE_DIM,
-      defaultLanguage: normalizeNemotronLanguage(config.defaultLanguage),
+      defaultLanguage: normalizeVietNoteLanguage(config.defaultLanguage),
     };
   }
 
@@ -234,12 +235,12 @@ export class SherpaOnlineNemotronEngine {
         provider: "cpu",
         debug: 0,
       },
-      decodingMethod: "greedy_search",
+      decodingMethod: "modified_beam_search",
       maxActivePaths: 4,
       enableEndpoint: 1,
-      rule1MinTrailingSilence: 2.4,
-      rule2MinTrailingSilence: 1.2,
-      rule3MinUtteranceLength: 20,
+      rule1MinTrailingSilence: 2.0,
+      rule2MinTrailingSilence: 0.8,
+      rule3MinUtteranceLength: 15,
     };
 
     this.logger.info(
@@ -250,7 +251,7 @@ export class SherpaOnlineNemotronEngine {
         featureDim: this.config.featureDim,
         defaultLanguage: this.config.defaultLanguage,
       },
-      "Initializing sherpa-onnx OnlineRecognizer for Nemotron 3.5 ASR",
+      "Initializing sherpa-onnx OnlineRecognizer for VietNote Zipformer ASR",
     );
 
     this.recognizer = new sherpa.OnlineRecognizer(
@@ -267,13 +268,13 @@ export class SherpaOnlineNemotronEngine {
   }
 
   applyStreamLanguage(stream: unknown, language?: string): void {
-    const lang = normalizeNemotronLanguage(language ?? this.config.defaultLanguage);
+    const lang = normalizeVietNoteLanguage(language ?? this.config.defaultLanguage);
     const candidate = stream as { setOption?: (key: string, value: string) => void } | null;
     if (candidate && typeof candidate.setOption === "function") {
       try {
         candidate.setOption("language", lang);
       } catch (err) {
-        this.logger.debug({ err, lang }, "Failed to set language option on Nemotron stream");
+        this.logger.debug({ err, lang }, "Failed to set language option on VietNote stream");
       }
     }
   }
@@ -355,19 +356,19 @@ export class SherpaOnlineNemotronEngine {
     const text = collapseRepeats(this.getResultText(stream));
     return {
       text,
-      language: normalizeNemotronLanguage(language ?? this.config.defaultLanguage),
+      language: normalizeVietNoteLanguage(language ?? this.config.defaultLanguage),
       duration: Date.now() - start,
       isLowConfidence: text.length === 0,
     };
   }
 }
 
-export class SherpaOnlineNemotronRealtimeSession
+export class SherpaOnlineVietNoteRealtimeSession
   extends EventEmitter
   implements StreamingTranscriptionSession
 {
   public readonly requiredSampleRate: number;
-  private readonly engine: SherpaOnlineNemotronEngine;
+  private readonly engine: SherpaOnlineVietNoteEngine;
   private readonly language: string;
   private connected = false;
   private stream: unknown | null = null;
@@ -377,11 +378,11 @@ export class SherpaOnlineNemotronRealtimeSession
   private lastPartialEmitted = "";
   private hasAudioInCurrentTurn = false;
 
-  constructor(options: { engine: SherpaOnlineNemotronEngine; language?: string }) {
+  constructor(options: { engine: SherpaOnlineVietNoteEngine; language?: string }) {
     super();
     this.engine = options.engine;
     this.requiredSampleRate = this.engine.sampleRate;
-    this.language = normalizeNemotronLanguage(options.language ?? options.engine.defaultLanguage);
+    this.language = normalizeVietNoteLanguage(options.language ?? options.engine.defaultLanguage);
   }
 
   async connect(): Promise<void> {
@@ -406,7 +407,7 @@ export class SherpaOnlineNemotronRealtimeSession
 
   appendPcm16(pcm16le: Buffer): void {
     if (!this.connected || !this.stream || !this.currentSegmentId) {
-      this.emit("error", new Error("Nemotron realtime session not connected"));
+      this.emit("error", new Error("VietNote realtime session not connected"));
       return;
     }
     if (pcm16le.length === 0) {
@@ -451,7 +452,7 @@ export class SherpaOnlineNemotronRealtimeSession
 
   commit(): void {
     if (!this.connected || !this.stream || !this.currentSegmentId) {
-      this.emit("error", new Error("Nemotron realtime session not connected"));
+      this.emit("error", new Error("VietNote realtime session not connected"));
       return;
     }
 
@@ -519,18 +520,18 @@ export class SherpaOnlineNemotronRealtimeSession
   }
 }
 
-export class SherpaOnlineNemotronSTT implements SpeechToTextProvider {
+export class SherpaOnlineVietNoteSTT implements SpeechToTextProvider {
   public readonly id = "local" as const;
   private readonly logger: pino.Logger;
-  private readonly engine: SherpaOnlineNemotronEngine;
+  private readonly engine: SherpaOnlineVietNoteEngine;
   private readonly defaultLanguage: string;
   private readonly silencePeakThreshold: number;
 
   constructor(
     configOrEngine:
-      | SherpaOnlineNemotronSttConfig
-      | SherpaOnlineNemotronEngine
-      | { engine: SherpaOnlineNemotronEngine; defaultLanguage?: string },
+      | SherpaOnlineVietNoteSttConfig
+      | SherpaOnlineVietNoteEngine
+      | { engine: SherpaOnlineVietNoteEngine; defaultLanguage?: string },
     logger: pino.Logger,
     defaultLanguage?: string,
     silencePeakThreshold: number = 200,
@@ -538,26 +539,26 @@ export class SherpaOnlineNemotronSTT implements SpeechToTextProvider {
     this.logger = logger.child({
       module: "speech",
       provider: "local",
-      component: "nemotron-stt",
+      component: "vietnote-stt",
     });
     this.silencePeakThreshold = silencePeakThreshold;
-    if (configOrEngine instanceof SherpaOnlineNemotronEngine) {
+    if (configOrEngine instanceof SherpaOnlineVietNoteEngine) {
       this.engine = configOrEngine;
-      this.defaultLanguage = normalizeNemotronLanguage(
+      this.defaultLanguage = normalizeVietNoteLanguage(
         defaultLanguage ?? configOrEngine.defaultLanguage,
       );
     } else if (
       "engine" in configOrEngine &&
-      configOrEngine.engine instanceof SherpaOnlineNemotronEngine
+      configOrEngine.engine instanceof SherpaOnlineVietNoteEngine
     ) {
       this.engine = configOrEngine.engine;
-      this.defaultLanguage = normalizeNemotronLanguage(
+      this.defaultLanguage = normalizeVietNoteLanguage(
         defaultLanguage ?? configOrEngine.defaultLanguage ?? configOrEngine.engine.defaultLanguage,
       );
     } else {
-      const cfg = configOrEngine as SherpaOnlineNemotronSttConfig;
-      this.engine = new SherpaOnlineNemotronEngine(cfg, this.logger);
-      this.defaultLanguage = normalizeNemotronLanguage(defaultLanguage ?? cfg.defaultLanguage);
+      const cfg = configOrEngine as SherpaOnlineVietNoteSttConfig;
+      this.engine = new SherpaOnlineVietNoteEngine(cfg, this.logger);
+      this.defaultLanguage = normalizeVietNoteLanguage(defaultLanguage ?? cfg.defaultLanguage);
     }
   }
 
@@ -566,7 +567,7 @@ export class SherpaOnlineNemotronSTT implements SpeechToTextProvider {
     language?: string;
     prompt?: string;
   }): StreamingTranscriptionSession {
-    return new SherpaOnlineNemotronRealtimeSession({
+    return new SherpaOnlineVietNoteRealtimeSession({
       engine: this.engine,
       language: params.language ?? this.defaultLanguage,
     });
@@ -598,7 +599,7 @@ export class SherpaOnlineNemotronSTT implements SpeechToTextProvider {
           ? audioBuffer
           : audioBuffer.subarray(0, audioBuffer.length - 1);
     } else {
-      throw new Error(`Unsupported audio format for Nemotron STT: ${format}`);
+      throw new Error(`Unsupported audio format for VietNote STT: ${format}`);
     }
 
     const peak = pcm16lePeakAbs(pcm16);

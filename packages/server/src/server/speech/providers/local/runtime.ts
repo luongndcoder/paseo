@@ -16,7 +16,11 @@ import {
   type LocalTtsModelId,
 } from "./models.js";
 import type { LocalSpeechProviderConfig } from "./config.js";
-import { isNemotronModelInstalledSync } from "./sherpa/vietnamese-model.js";
+import {
+  isVietNoteModelInstalledSync,
+  migrateLegacyVietnameseModelId,
+  VIETNOTE_MODEL_ID,
+} from "./sherpa/vietnamese-model.js";
 import {
   LocalSpeechWorkerClient,
   WorkerBackedSpeechToTextProvider,
@@ -56,10 +60,14 @@ export interface InitializedLocalSpeech {
 function resolveConfiguredLocalModels(speechConfig: PaseoSpeechConfig | null): ResolvedLocalModels {
   return {
     dictationLocalSttModel: LocalSttModelIdSchema.parse(
-      speechConfig?.local?.models.dictationStt ?? DEFAULT_LOCAL_STT_MODEL,
+      migrateLegacyVietnameseModelId(
+        speechConfig?.local?.models.dictationStt ?? DEFAULT_LOCAL_STT_MODEL,
+      ),
     ),
     voiceLocalSttModel: LocalSttModelIdSchema.parse(
-      speechConfig?.local?.models.voiceStt ?? DEFAULT_LOCAL_STT_MODEL,
+      migrateLegacyVietnameseModelId(
+        speechConfig?.local?.models.voiceStt ?? DEFAULT_LOCAL_STT_MODEL,
+      ),
     ),
     voiceLocalTtsModel: LocalTtsModelIdSchema.parse(
       speechConfig?.local?.models.voiceTts ?? DEFAULT_LOCAL_TTS_MODEL,
@@ -101,12 +109,12 @@ function isTempTestModelsDir(modelsDir: string | null | undefined): boolean {
   );
 }
 
-function shouldUseNemotronStt(params: {
+function shouldUseVietNoteStt(params: {
   modelId: LocalSttModelId;
   language: string;
   modelsDir: string | null | undefined;
 }): boolean {
-  if (params.modelId === "nemotron-3.5-560ms-int8") {
+  if (params.modelId === VIETNOTE_MODEL_ID) {
     return true;
   }
   if (/^vi(?:-|$)/i.test(params.language)) {
@@ -114,7 +122,7 @@ function shouldUseNemotronStt(params: {
   }
   if (
     !isTempTestModelsDir(params.modelsDir) &&
-    isNemotronModelInstalledSync(params.modelsDir ?? undefined)
+    isVietNoteModelInstalledSync(params.modelsDir ?? undefined)
   ) {
     return true;
   }
@@ -130,7 +138,7 @@ function computeRequiredLocalModelIds(params: {
   const ids = new Set<LocalSpeechModelId>();
   if (isLocalOrSonioxProviderEnabled(params.providers.dictationStt)) {
     if (
-      !shouldUseNemotronStt({
+      !shouldUseVietNoteStt({
         modelId: params.models.dictationLocalSttModel,
         language: params.language,
         modelsDir: params.modelsDir,
@@ -141,7 +149,7 @@ function computeRequiredLocalModelIds(params: {
   }
   if (isLocalOrSonioxProviderEnabled(params.providers.voiceStt)) {
     if (
-      !shouldUseNemotronStt({
+      !shouldUseVietNoteStt({
         modelId: params.models.voiceLocalSttModel,
         language: params.language,
         modelsDir: params.modelsDir,
@@ -169,21 +177,21 @@ function shouldEnsureVietnameseDictationModel(params: {
   language: string;
   modelsDir: string | null | undefined;
 }): boolean {
-  const dictationUsesNemotron =
+  const dictationUsesVietNote =
     isLocalOrSonioxProviderEnabled(params.providers.dictationStt) &&
-    shouldUseNemotronStt({
+    shouldUseVietNoteStt({
       modelId: params.models.dictationLocalSttModel,
       language: params.language,
       modelsDir: params.modelsDir,
     });
-  const voiceUsesNemotron =
+  const voiceUsesVietNote =
     isLocalOrSonioxProviderEnabled(params.providers.voiceStt) &&
-    shouldUseNemotronStt({
+    shouldUseVietNoteStt({
       modelId: params.models.voiceLocalSttModel,
       language: params.language,
       modelsDir: params.modelsDir,
     });
-  return dictationUsesNemotron || voiceUsesNemotron;
+  return dictationUsesVietNote || voiceUsesVietNote;
 }
 
 function resolveLocalDictationLanguage(speechConfig: PaseoSpeechConfig | null): string {

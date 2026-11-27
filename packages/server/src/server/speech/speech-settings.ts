@@ -9,6 +9,7 @@ import {
 import { resolveRequestedSpeechProviders, resolveSpeechConfig } from "./speech-config-resolver.js";
 import type { SpeechService } from "./speech-runtime.js";
 import { LocalSttModelIdSchema, LocalTtsModelIdSchema } from "./providers/local/models.js";
+import { migrateLegacyVietnameseModelId } from "./providers/local/sherpa/vietnamese-model.js";
 
 interface SpeechRead {
   features: SpeechSettings;
@@ -167,12 +168,15 @@ function mergeSite(
   next.provider ??= "local";
   const site = (kind === "stt" ? SpeechSttConfigSchema : SpeechTtsConfigSchema).parse(next);
   if (site.provider === "local" && site.model !== undefined) {
+    // Stored configs may still reference the removed Nemotron model id.
+    const model = kind === "stt" ? migrateLegacyVietnameseModelId(site.model) : site.model;
     const schema = kind === "stt" ? LocalSttModelIdSchema : LocalTtsModelIdSchema;
-    if (!schema.safeParse(site.model).success) {
+    if (!schema.safeParse(model).success) {
       throw new Error(
         `Unknown local ${kind === "stt" ? "speech-to-text" : "voice"} model: ${site.model}`,
       );
     }
+    return { ...site, model: model as typeof site.model };
   }
   return site;
 }

@@ -7,9 +7,9 @@ import type pino from "pino";
 
 import { getSherpaOnnxModelSpec, type SherpaOnnxModelId } from "./model-catalog.js";
 import {
-  ensureVietnameseSherpaModel,
-  NEMOTRON_MODEL_ID,
-  resolveInstalledNemotronModelSync,
+  ensureVietNoteSherpaModel,
+  VIETNOTE_MODEL_ID,
+  resolveInstalledVietNoteModelSync,
 } from "./vietnamese-model.js";
 import { spawnProcess } from "../../../../../utils/spawn.js";
 
@@ -26,8 +26,8 @@ export interface EnsureSherpaOnnxModelOptions {
 }
 
 export function getSherpaOnnxModelDir(modelsDir: string, modelId: SherpaOnnxModelId): string {
-  if (modelId === NEMOTRON_MODEL_ID) {
-    const installed = resolveInstalledNemotronModelSync(modelsDir);
+  if (modelId === VIETNOTE_MODEL_ID) {
+    const installed = resolveInstalledVietNoteModelSync(modelsDir);
     if (installed) {
       return installed.modelDir;
     }
@@ -140,8 +140,8 @@ export async function isSherpaOnnxModelInstalled(
   modelsDir: string,
   modelId: SherpaOnnxModelId,
 ): Promise<boolean> {
-  if (modelId === NEMOTRON_MODEL_ID) {
-    return resolveInstalledNemotronModelSync(modelsDir) !== null;
+  if (modelId === VIETNOTE_MODEL_ID) {
+    return resolveInstalledVietNoteModelSync(modelsDir) !== null;
   }
   const spec = getSherpaOnnxModelSpec(modelId);
   const { modelDir, archivePath } = getSherpaOnnxModelPaths(modelsDir, modelId);
@@ -169,8 +169,8 @@ export async function ensureSherpaOnnxModel(
     modelId: options.modelId,
   });
 
-  if (options.modelId === NEMOTRON_MODEL_ID) {
-    const files = await ensureVietnameseSherpaModel(options.modelsDir, logger);
+  if (options.modelId === VIETNOTE_MODEL_ID) {
+    const files = await ensureVietNoteSherpaModel(options.modelsDir, logger);
     return files.modelDir;
   }
 

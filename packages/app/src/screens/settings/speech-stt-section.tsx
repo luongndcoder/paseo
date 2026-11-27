@@ -21,8 +21,8 @@ interface SttProviderOption {
 const STT_PROVIDER_OPTIONS: readonly SttProviderOption[] = [
   {
     id: "local",
-    label: "Local (Nemotron 3.5 ASR — Vietnamese / English)",
-    shortLabel: "Local (Nemotron 3.5)",
+    label: "Local (VietNote Zipformer — Vietnamese / English)",
+    shortLabel: "Local (VietNote)",
   },
   {
     id: "soniox",

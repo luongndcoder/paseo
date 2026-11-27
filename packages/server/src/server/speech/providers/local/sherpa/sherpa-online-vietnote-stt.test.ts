@@ -5,43 +5,43 @@ import { describe, expect, it } from "vitest";
 
 import {
   collapseRepeats,
-  normalizeNemotronLanguage,
-  SherpaOnlineNemotronEngine,
-  SherpaOnlineNemotronSTT,
-} from "./sherpa-online-nemotron-stt.js";
+  normalizeVietNoteLanguage,
+  SherpaOnlineVietNoteEngine,
+  SherpaOnlineVietNoteSTT,
+} from "./sherpa-online-vietnote-stt.js";
 import {
   isVietnameseDictationModelInstalled,
-  resolveInstalledNemotronModelSync,
+  resolveInstalledVietNoteModelSync,
 } from "./vietnamese-model.js";
 
-describe("sherpa-online-nemotron-stt helpers", () => {
+describe("sherpa-online-vietnote-stt helpers", () => {
   it("collapses consecutive repeated words and 2-word phrases", () => {
     expect(collapseRepeats("xin xin chào các bạn")).toBe("xin chào các bạn");
     expect(collapseRepeats("hôm nay hôm nay trời đẹp")).toBe("hôm nay trời đẹp");
     expect(collapseRepeats("bình thường không lặp")).toBe("bình thường không lặp");
   });
 
-  it("normalizes BCP-47 language tags to Nemotron language codes", () => {
-    expect(normalizeNemotronLanguage("vi-VN")).toBe("vi");
-    expect(normalizeNemotronLanguage("en-US")).toBe("en");
-    expect(normalizeNemotronLanguage("ja-JP")).toBe("ja");
-    expect(normalizeNemotronLanguage(undefined)).toBe("vi");
-    expect(normalizeNemotronLanguage("")).toBe("vi");
+  it("normalizes BCP-47 language tags to VietNote language codes", () => {
+    expect(normalizeVietNoteLanguage("vi-VN")).toBe("vi");
+    expect(normalizeVietNoteLanguage("en-US")).toBe("en");
+    expect(normalizeVietNoteLanguage("ja-JP")).toBe("ja");
+    expect(normalizeVietNoteLanguage(undefined)).toBe("vi");
+    expect(normalizeVietNoteLanguage("")).toBe("vi");
   });
 });
 
-describe("SherpaOnlineNemotronSTT integration with installed Nemotron 3.5 ASR model", () => {
-  const resolved = resolveInstalledNemotronModelSync();
+describe("SherpaOnlineVietNoteSTT integration with installed VietNote ASR model", () => {
+  const resolved = resolveInstalledVietNoteModelSync();
   const testWavPath = resolved ? path.join(resolved.modelDir, "test_wavs", "vi.wav") : null;
   const hasInstalledModelAndWav = Boolean(resolved && testWavPath && fs.existsSync(testWavPath));
 
   it.skipIf(!hasInstalledModelAndWav)(
-    "discovers installed Scribble Nemotron 3.5 model and transcribes Vietnamese WAV via streaming session and single-shot API",
+    "discovers installed VietNote model and transcribes Vietnamese WAV via streaming session and single-shot API",
     async () => {
       expect(await isVietnameseDictationModelInstalled(resolved!.modelDir)).toBe(true);
 
       const logger = pino({ level: "silent" });
-      const engine = new SherpaOnlineNemotronEngine(
+      const engine = new SherpaOnlineVietNoteEngine(
         {
           modelDir: resolved!.modelDir,
           encoderPath: resolved!.encoderPath,
@@ -54,7 +54,7 @@ describe("SherpaOnlineNemotronSTT integration with installed Nemotron 3.5 ASR mo
       );
 
       try {
-        const stt = new SherpaOnlineNemotronSTT({ engine, defaultLanguage: "vi" }, logger);
+        const stt = new SherpaOnlineVietNoteSTT({ engine, defaultLanguage: "vi" }, logger);
         const wavBytes = fs.readFileSync(testWavPath!);
 
         // 1. Single-shot transcription

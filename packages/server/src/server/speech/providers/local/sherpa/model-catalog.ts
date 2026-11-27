@@ -355,19 +355,18 @@ export const SHERPA_ONNX_MODEL_CATALOG = {
     ...releaseArchive("asr-models", "sherpa-onnx-nemo-parakeet-tdt_ctc-0.6b-ja-35000-int8"),
     engine: { family: "nemo_ctc", model: "model.int8.onnx", tokens: "tokens.txt" },
   },
-  "nemotron-3.5-560ms-int8": {
+  "vietnote-zipformer-78m-streaming-int8": {
     kind: "stt-offline",
-    label: "Nemotron 3.5 Streaming",
+    label: "VietNote Zipformer 78M Streaming",
     // The four files are fetched individually from this repo by vietnamese-model.ts;
     // the standard release-archive download flow is bypassed (see model-downloader.ts).
     // downloadSizeBytes is their combined size, shown in Settings > Voice.
     description:
-      "NVIDIA Nemotron 3.5 ASR Streaming 0.6B INT8 (560ms cache-aware transducer, Vietnamese & multilingual).",
-    languages: ["vi"],
-    downloadSizeBytes: 682_215_356,
-    archiveUrl:
-      "https://huggingface.co/csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11",
-    extractedDir: "nemotron-3.5-560ms-int8",
+      "VietNote 78M Zipformer transducer (INT8 streaming, Vietnamese–English code-switching). Based on VietNote ASR, CC BY-NC-SA 4.0 (non-commercial).",
+    languages: ["vi", "en"],
+    downloadSizeBytes: 87_336_639,
+    archiveUrl: "https://huggingface.co/Kaisye/VietNote-Zipformer-78M-Streaming",
+    extractedDir: "vietnote-zipformer-78m-streaming-int8",
     engine: {
       family: "transducer",
       encoder: "encoder.int8.onnx",

@@ -6,16 +6,17 @@ import { getLocalSpeechModelDir, type LocalSttModelId, type LocalTtsModelId } fr
 import { getLocalSttEngine, getLocalTtsEngine } from "./sherpa/model-catalog.js";
 import { SherpaOfflineRecognizerEngine } from "./sherpa/sherpa-offline-recognizer.js";
 import {
-  SherpaOnlineNemotronEngine,
-  SherpaOnlineNemotronSTT,
-} from "./sherpa/sherpa-online-nemotron-stt.js";
+  SherpaOnlineVietNoteEngine,
+  SherpaOnlineVietNoteSTT,
+} from "./sherpa/sherpa-online-vietnote-stt.js";
 import { SherpaOnnxParakeetSTT } from "./sherpa/sherpa-parakeet-stt.js";
 import { SherpaParakeetRealtimeTranscriptionSession } from "./sherpa/sherpa-parakeet-realtime-session.js";
 import { SherpaOnnxTTS } from "./sherpa/sherpa-tts.js";
 import {
   getVietnameseDictationModelDirectory,
-  isNemotronModelInstalledSync,
-  resolveInstalledNemotronModelSync,
+  isVietNoteModelInstalledSync,
+  resolveInstalledVietNoteModelSync,
+  VIETNOTE_MODEL_ID,
 } from "./sherpa/vietnamese-model.js";
 import {
   ensureSileroVadModel,
@@ -30,8 +31,8 @@ import { bufferToWorkerBytes, workerBytesToBuffer } from "./worker-bytes.js";
 
 process.title = "Paseo Voice";
 
-type LocalSttEngine = SherpaOfflineRecognizerEngine | SherpaOnlineNemotronEngine;
-type LocalSttProvider = SherpaOnnxParakeetSTT | SherpaOnlineNemotronSTT;
+type LocalSttEngine = SherpaOfflineRecognizerEngine | SherpaOnlineVietNoteEngine;
+type LocalSttProvider = SherpaOnnxParakeetSTT | SherpaOnlineVietNoteSTT;
 
 const logger = pino({
   level: process.env.PASEO_LOG_LEVEL ?? "info",
@@ -70,15 +71,15 @@ function ttsModelId(config: LocalSpeechWorkerConfig): LocalTtsModelId {
   return config.voiceTtsModel as LocalTtsModelId;
 }
 
-function usesNemotronModel(config: LocalSpeechWorkerConfig, model: "voice" | "dictation"): boolean {
+function usesVietNoteModel(config: LocalSpeechWorkerConfig, model: "voice" | "dictation"): boolean {
   const modelId = sttModelId(config, model);
-  if (modelId === "nemotron-3.5-560ms-int8") {
+  if (modelId === VIETNOTE_MODEL_ID) {
     return true;
   }
   if (/^vi(?:-|$)/i.test(config.dictationLanguage ?? "")) {
     return true;
   }
-  return isNemotronModelInstalledSync(config.modelsDir);
+  return isVietNoteModelInstalledSync(config.modelsDir);
 }
 
 function ttsKey(config: LocalSpeechWorkerConfig): string {
@@ -95,8 +96,8 @@ function sttEngineKey(
   model: "voice" | "dictation",
   modelId: LocalSttModelId,
 ): string {
-  return usesNemotronModel(config, model)
-    ? `${config.modelsDir}:nemotron-3.5-560ms-int8`
+  return usesVietNoteModel(config, model)
+    ? `${config.modelsDir}:${VIETNOTE_MODEL_ID}`
     : `${config.modelsDir}:${modelId}`;
 }
 
@@ -105,8 +106,8 @@ function sttProviderKey(
   model: "voice" | "dictation",
   modelId: LocalSttModelId,
 ): string {
-  return usesNemotronModel(config, model)
-    ? `${config.modelsDir}:nemotron-3.5-560ms-int8:${config.dictationLanguage ?? "vi"}`
+  return usesVietNoteModel(config, model)
+    ? `${config.modelsDir}:${VIETNOTE_MODEL_ID}:${config.dictationLanguage ?? "vi"}`
     : `${config.modelsDir}:${modelId}`;
 }
 
@@ -115,16 +116,16 @@ function getSttEngine(
   model: "voice" | "dictation",
 ): LocalSttEngine {
   const modelId = sttModelId(config, model);
-  const useNemotron = usesNemotronModel(config, model);
+  const useVietNote = usesVietNoteModel(config, model);
   const key = sttEngineKey(config, model, modelId);
   const existing = sttEngines.get(key);
   if (existing) {
     return existing;
   }
-  if (useNemotron) {
-    const resolved = resolveInstalledNemotronModelSync(config.modelsDir);
+  if (useVietNote) {
+    const resolved = resolveInstalledVietNoteModelSync(config.modelsDir);
     const modelDir = resolved?.modelDir ?? getVietnameseDictationModelDirectory(config.modelsDir);
-    const created = new SherpaOnlineNemotronEngine(
+    const created = new SherpaOnlineVietNoteEngine(
       {
         modelDir,
         encoderPath: resolved?.encoderPath,
@@ -158,17 +159,17 @@ function getSttProvider(
   model: "voice" | "dictation",
 ): LocalSttProvider {
   const modelId = sttModelId(config, model);
-  const useNemotron = usesNemotronModel(config, model);
+  const useVietNote = usesVietNoteModel(config, model);
   const key = sttProviderKey(config, model, modelId);
   const existing = sttProviders.get(key);
   if (existing) {
     return existing;
   }
   const engine = getSttEngine(config, model);
-  const created: LocalSttProvider = useNemotron
-    ? new SherpaOnlineNemotronSTT(
+  const created: LocalSttProvider = useVietNote
+    ? new SherpaOnlineVietNoteSTT(
         {
-          engine: engine as SherpaOnlineNemotronEngine,
+          engine: engine as SherpaOnlineVietNoteEngine,
           defaultLanguage: config.dictationLanguage || "vi",
         },
         logger,
@@ -283,7 +284,7 @@ async function createSession(
 
   const model = message.kind === "voiceStt" ? "voice" : "dictation";
   const session =
-    message.kind === "voiceStt" || usesNemotronModel(message.config, model)
+    message.kind === "voiceStt" || usesVietNoteModel(message.config, model)
       ? getSttProvider(message.config, model).createSession({
           logger,
           language: message.config.dictationLanguage || "vi",

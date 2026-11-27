@@ -13,6 +13,7 @@ import {
   type LocalSttModelId,
   type LocalTtsModelId,
 } from "./models.js";
+import { migrateLegacyVietnameseModelId } from "./sherpa/vietnamese-model.js";
 
 export interface LocalSpeechModelConfig {
   dictationStt: LocalSttModelId;
@@ -92,7 +93,8 @@ function shouldIncludeLocalProviderConfig(params: {
     (params.providers.voiceStt.enabled !== false &&
       (params.providers.voiceStt.provider === "local" ||
         params.providers.voiceStt.provider === "soniox")) ||
-    (params.providers.voiceTts.enabled !== false && params.providers.voiceTts.provider === "local") ||
+    (params.providers.voiceTts.enabled !== false &&
+      params.providers.voiceTts.provider === "local") ||
     // Turn detection is always local, so an enabled local turn detector
     // needs the local provider config even when no speech site uses it.
     (params.providers.voiceTurnDetection.enabled !== false &&
@@ -162,24 +164,28 @@ function buildLocalSpeechResolutionInput(params: {
       persisted.providers?.local?.modelsDir,
       path.join(paseoHome, DEFAULT_LOCAL_MODELS_SUBDIR),
     ]),
-    dictationLocalSttModel: firstDefinedValue<string>([
-      env.PASEO_DICTATION_LOCAL_STT_MODEL,
-      persistedLocalFeatureModel(
-        providers.dictationStt.provider,
-        providers.dictationStt.enabled,
-        persisted.features?.dictation?.stt,
-      ),
-      DEFAULT_LOCAL_STT_MODEL,
-    ]),
-    voiceLocalSttModel: firstDefinedValue<string>([
-      env.PASEO_VOICE_LOCAL_STT_MODEL,
-      persistedLocalFeatureModel(
-        providers.voiceStt.provider,
-        providers.voiceStt.enabled,
-        persisted.features?.voiceMode?.stt,
-      ),
-      DEFAULT_LOCAL_STT_MODEL,
-    ]),
+    dictationLocalSttModel: migrateLegacyVietnameseModelId(
+      firstDefinedValue<string>([
+        env.PASEO_DICTATION_LOCAL_STT_MODEL,
+        persistedLocalFeatureModel(
+          providers.dictationStt.provider,
+          providers.dictationStt.enabled,
+          persisted.features?.dictation?.stt,
+        ),
+        DEFAULT_LOCAL_STT_MODEL,
+      ]),
+    ),
+    voiceLocalSttModel: migrateLegacyVietnameseModelId(
+      firstDefinedValue<string>([
+        env.PASEO_VOICE_LOCAL_STT_MODEL,
+        persistedLocalFeatureModel(
+          providers.voiceStt.provider,
+          providers.voiceStt.enabled,
+          persisted.features?.voiceMode?.stt,
+        ),
+        DEFAULT_LOCAL_STT_MODEL,
+      ]),
+    ),
     voiceLocalTtsModel: firstDefinedValue<string>([
       env.PASEO_VOICE_LOCAL_TTS_MODEL,
       persistedLocalFeatureModel(
