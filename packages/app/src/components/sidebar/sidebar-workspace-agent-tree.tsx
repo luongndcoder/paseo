@@ -244,29 +244,45 @@ export function formatProviderDisplayName(provider: string | null | undefined): 
   }
 }
 
+const SHORT_PROVIDER_NAMES: Record<string, string> = {
+  claude: "Claude",
+  "claude-code": "Claude",
+  claudecode: "Claude",
+  codex: "Codex",
+  pi: "Pi",
+  opencode: "OpenCode",
+  copilot: "Copilot",
+  minimax: "MiniMax",
+  omp: "OMP",
+  "slp-supervisor": "Supervisor",
+  "slp-lead": "Lead",
+};
+
+const SLP_ROLE_SHORT_NAMES: ReadonlyArray<readonly [string, string]> = [
+  ["supervisor", "Supervisor"],
+  ["lead", "Lead"],
+  ["builder", "Builder"],
+  ["checker", "Checker"],
+  ["reviewer", "Reviewer"],
+  ["advisor", "Advisor"],
+];
+
+function formatSlpShortProviderName(normalized: string): string {
+  const role = SLP_ROLE_SHORT_NAMES.find(([keyword]) => normalized.includes(keyword));
+  if (role) return role[1];
+  const bare = normalized.slice("slp-".length);
+  return bare.charAt(0).toUpperCase() + bare.slice(1);
+}
+
 export function formatShortProviderName(provider: string | null | undefined): string {
   if (!provider) return "Claude";
   const normalized = provider.trim().toLowerCase();
-  switch (normalized) {
-    case "claude":
-    case "claude-code":
-    case "claudecode":
-      return "Claude";
-    case "codex":
-      return "Codex";
-    case "pi":
-      return "Pi";
-    case "opencode":
-      return "OpenCode";
-    case "copilot":
-      return "Copilot";
-    case "minimax":
-      return "MiniMax";
-    case "omp":
-      return "OMP";
-    default:
-      return provider.charAt(0).toUpperCase() + provider.slice(1);
-  }
+  const base = heuristicBaseProviderId(normalized);
+  if (base && base !== normalized) return formatShortProviderName(base);
+  const known = SHORT_PROVIDER_NAMES[normalized];
+  if (known) return known;
+  if (normalized.startsWith("slp-")) return formatSlpShortProviderName(normalized);
+  return provider.charAt(0).toUpperCase() + provider.slice(1);
 }
 
 export function formatShortModelName(model: string | null | undefined): string | null {
@@ -924,7 +940,7 @@ export const WorkspaceAgentMetaRow = memo(function WorkspaceAgentMetaRow({
               </Text>
             </>
           ) : null}
-          {summary.additionalProviders.map((extraProvider) => {
+          {summary.additionalProviders.slice(0, 2).map((extraProvider) => {
             const extraTone = getProviderAccentTone(extraProvider);
             const ExtraIcon = resolveBuiltinProviderIcon(extraProvider, getProviderIcon);
             return (
@@ -1929,6 +1945,7 @@ const styles = StyleSheet.create((theme) => ({
     flexWrap: "nowrap",
     gap: 4,
     marginTop: 2,
+    minWidth: 0,
   },
   providerBadge: {
     flexDirection: "row",
@@ -1940,6 +1957,7 @@ const styles = StyleSheet.create((theme) => ({
     borderWidth: 1,
     flexShrink: 1,
     minWidth: 0,
+    overflow: "hidden",
   },
   providerIconBox: {
     width: 12,
@@ -1959,7 +1977,8 @@ const styles = StyleSheet.create((theme) => ({
     lineHeight: 13,
     fontFamily: theme.fontFamily.ui,
     fontWeight: "600",
-    flexShrink: 0,
+    flexShrink: 1,
+    minWidth: 0,
   },
   providerModelDot: {
     fontSize: 9.5,
@@ -1973,6 +1992,7 @@ const styles = StyleSheet.create((theme) => ({
     fontFamily: theme.fontFamily.mono,
     color: theme.colors.foregroundMuted,
     flexShrink: 1,
+    minWidth: 0,
   },
   multiAgentCountBadge: {
     fontSize: 9,

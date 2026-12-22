@@ -3,6 +3,7 @@ import type { SubagentRow } from "@/subagents/select";
 import {
   buildSubagentForest,
   deriveSubagentRole,
+  formatShortProviderName,
   getSlpRolePresentation,
   heuristicBaseProviderId,
   isRowActive,
@@ -268,6 +269,17 @@ describe("buildSubagentForest", () => {
     };
     walk(forest);
     expect(ids.sort()).toEqual(["a", "b"]);
+  });
+});
+
+describe("formatShortProviderName", () => {
+  it("shortens SLP provider ids to their coding agent or seat", () => {
+    expect(formatShortProviderName("slp-opencode-builder")).toBe("OpenCode");
+    expect(formatShortProviderName("slp-claude-checker")).toBe("Claude");
+    expect(formatShortProviderName("slp-pi-builder")).toBe("Pi");
+    expect(formatShortProviderName("slp-lead")).toBe("Lead");
+    expect(formatShortProviderName("slp-supervisor")).toBe("Supervisor");
+    expect(formatShortProviderName("slp-custom-reviewer")).toBe("Reviewer");
   });
 });
 
