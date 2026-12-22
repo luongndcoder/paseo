@@ -85,14 +85,16 @@ const SlpMetaChips = memo(function SlpMetaChips({
   codingAgent,
   branch,
   lastActivityAt,
+  childCount = 0,
 }: {
   model: string | null;
   codingAgent: CodingAgentInfo | null;
   branch: string | null;
   lastActivityAt?: Date;
+  childCount?: number;
 }) {
   const activityLabel = formatRelativeActivity(lastActivityAt);
-  if (!model && !codingAgent && !branch && !activityLabel) return null;
+  if (!model && !codingAgent && !branch && !activityLabel && childCount === 0) return null;
   const codingAgentColor = codingAgent ? getProviderAccentTone(codingAgent.id).text : "#94a3b8";
   return (
     <View style={styles.metaRow}>
@@ -127,6 +129,13 @@ const SlpMetaChips = memo(function SlpMetaChips({
           </Text>
         </View>
       ) : null}
+      {childCount > 0 ? (
+        <View style={styles.metaChip}>
+          <Text style={styles.metaText} numberOfLines={1}>
+            {childCount} {childCount === 1 ? "peer" : "peers"}
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 });
@@ -146,7 +155,7 @@ const SlpSupervisorCard = memo(function SlpSupervisorCard({
   return (
     <PressHighlight
       accessibilityRole={canOpen ? "button" : undefined}
-      accessibilityLabel={`Supervisor: ${supervisor.title?.trim() || workspace.name}`}
+      accessibilityLabel={`Orchestrator: ${supervisor.title?.trim() || workspace.name}`}
       onPress={canOpen ? onPress : undefined}
       style={[styles.card, styles.supervisorCard, { borderLeftColor: "#a78bfa" }]}
       testID="slp-supervisor-card"
@@ -154,7 +163,7 @@ const SlpSupervisorCard = memo(function SlpSupervisorCard({
       <View style={styles.cardMainRow}>
         <StatusDot bucket={supervisor.statusBucket ?? "done"} />
         <View style={[styles.seatPill, styles.supervisorPill]}>
-          <Text style={[styles.seatText, { color: "#a78bfa" }]}>Supervisor</Text>
+          <Text style={[styles.seatText, { color: "#a78bfa" }]}>Orchestrator</Text>
         </View>
         <Text style={styles.cardTitle} numberOfLines={2}>
           {supervisor.title?.trim() || workspace.name}
@@ -242,6 +251,7 @@ const SlpNodeCard = memo(function SlpNodeCard({
         codingAgent={codingAgent}
         branch={branch}
         lastActivityAt={row.kind === "paseo" ? row.lastActivityAt : undefined}
+        childCount={node.children.length}
       />
     </PressHighlight>
   );
@@ -345,7 +355,15 @@ export function SlpHierarchyModal({
 
   const flatRows = useMemo(() => {
     const rows: SlpFlatRow[] = [];
-    if (supervisor) rows.push({ kind: "supervisor", key: "supervisor" });
+    if (supervisor) {
+      rows.push({
+        kind: "header",
+        key: "header-orchestrator",
+        label: "ORCHESTRATOR",
+        count: 1,
+      });
+      rows.push({ kind: "supervisor", key: "supervisor" });
+    }
     if (leadRoots.length > 0) {
       rows.push({
         kind: "header",

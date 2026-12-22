@@ -204,10 +204,10 @@ describe("getSlpRolePresentation", () => {
     const roles = ["supervisor", "lead", "builder", "checker"] as const;
     const presentations = roles.map(getSlpRolePresentation);
     expect(presentations.map((presentation) => presentation.label)).toEqual([
-      "Supervisor",
+      "Orchestrator",
       "Lead",
-      "Builder",
-      "Checker",
+      "Peer · Builder",
+      "Peer · Checker",
     ]);
     // Colors must differ per seat, or the seats blur back together. Icons are stubbed to one
     // component in tests, so only check each seat names a real icon here.

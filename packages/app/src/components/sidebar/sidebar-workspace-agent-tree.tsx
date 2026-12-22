@@ -760,6 +760,49 @@ export const WorkspaceTitleProviderBadge = memo(function WorkspaceTitleProviderB
   );
 });
 
+function resolvePrimaryMetaBadge(
+  primary: WorkspaceRootAgentSummary | null,
+  getProviderIcon: ReturnType<typeof useProviderIcons>,
+): { tone: ProviderAccentTone; Icon: ProviderIconComponent | null; label: string } {
+  const primaryRole = primary ? deriveSlpRoleFromProvider(primary.provider) : null;
+  const primarySeat = primaryRole ? getSlpRolePresentation(primaryRole) : null;
+  const tone = primarySeat?.tone ?? getProviderAccentTone(primary?.provider ?? "default");
+  const Icon = primary
+    ? (primarySeat?.Icon ?? resolveBuiltinProviderIcon(primary.provider, getProviderIcon))
+    : null;
+  const label = primarySeat?.label ?? (primary ? formatShortProviderName(primary.provider) : "");
+  return { tone, Icon, label };
+}
+
+function summarizeSubagentsText(summary: WorkspaceAgentSidebarSummary): string {
+  const total = summary.subagents.length;
+  if (total === 0) return "";
+  const base = total === 1 ? "1 subagent" : `${total} subagents`;
+  if (summary.runningSubagentCount > 0) return `${total} · ${summary.runningSubagentCount} running`;
+  if (summary.needsInputSubagentCount > 0) {
+    return `${total} · ${summary.needsInputSubagentCount} waiting`;
+  }
+  if (summary.failedSubagentCount > 0) return `${total} · ${summary.failedSubagentCount} failed`;
+  return base;
+}
+
+function resolveSubagentPillTone(summary: WorkspaceAgentSidebarSummary): ProviderAccentTone {
+  if (summary.runningSubagentCount > 0) {
+    return { text: "#10b981", border: "rgba(16, 185, 129, 0.35)", bg: "rgba(16, 185, 129, 0.1)" };
+  }
+  if (summary.needsInputSubagentCount > 0) {
+    return { text: "#f59e0b", border: "rgba(245, 158, 11, 0.35)", bg: "rgba(245, 158, 11, 0.1)" };
+  }
+  if (summary.failedSubagentCount > 0) {
+    return { text: "#f43f5e", border: "rgba(244, 63, 94, 0.35)", bg: "rgba(244, 63, 94, 0.1)" };
+  }
+  return {
+    text: "#94a3b8",
+    border: "rgba(148, 163, 184, 0.24)",
+    bg: "rgba(148, 163, 184, 0.07)",
+  };
+}
+
 /**
  * Renders the compact single-line Agent Provider Icon + Short Provider Name + Model badge
  * and the interactive Subagent count/status pill right inside the workspace row content.
@@ -839,63 +882,16 @@ export const WorkspaceAgentMetaRow = memo(function WorkspaceAgentMetaRow({
     [isCollapsed, serverId, summary.subagents, toggleWorkspaceSubagents, workspaceId, workspaceKey],
   );
 
-  const subagentSummaryText = useMemo(() => {
-    const total = summary.subagents.length;
-    if (total === 0) return "";
-    const base = total === 1 ? "1 subagent" : `${total} subagents`;
-    if (summary.runningSubagentCount > 0) {
-      return `${total} · ${summary.runningSubagentCount} running`;
-    }
-    if (summary.needsInputSubagentCount > 0) {
-      return `${total} · ${summary.needsInputSubagentCount} waiting`;
-    }
-    if (summary.failedSubagentCount > 0) {
-      return `${total} · ${summary.failedSubagentCount} failed`;
-    }
-    return base;
-  }, [
-    summary.failedSubagentCount,
-    summary.needsInputSubagentCount,
-    summary.runningSubagentCount,
-    summary.subagents.length,
-  ]);
-
+  const subagentSummaryText = useMemo(() => summarizeSubagentsText(summary), [summary]);
   const primary = summary.primaryAgent;
-  const tone = primary ? getProviderAccentTone(primary.provider) : getProviderAccentTone("default");
-  const PrimaryProviderIcon = primary
-    ? resolveBuiltinProviderIcon(primary.provider, getProviderIcon)
-    : null;
-  const shortProviderLabel = primary ? formatShortProviderName(primary.provider) : "";
-
+  const {
+    tone,
+    Icon: PrimaryProviderIcon,
+    label: shortProviderLabel,
+  } = useMemo(() => resolvePrimaryMetaBadge(primary, getProviderIcon), [getProviderIcon, primary]);
   const hasSubagents = summary.subagents.length > 0;
   const subagentRunning = summary.runningSubagentCount > 0;
-  const subagentNeedsInput = summary.needsInputSubagentCount > 0;
-  const subagentFailed = summary.failedSubagentCount > 0;
-
-  let subagentPillTone = {
-    text: "#94a3b8",
-    border: "rgba(148, 163, 184, 0.24)",
-    bg: "rgba(148, 163, 184, 0.07)",
-  };
-  if (subagentRunning) {
-    subagentPillTone = {
-      text: "#10b981",
-      border: "rgba(16, 185, 129, 0.35)",
-      bg: "rgba(16, 185, 129, 0.1)",
-    };
-  } else if (subagentNeedsInput) {
-    subagentPillTone = {
-      text: "#f59e0b",
-      border: "rgba(245, 158, 11, 0.35)",
-      bg: "rgba(245, 158, 11, 0.1)",
-    };
-  } else if (subagentFailed) {
-    subagentPillTone = {
-      text: "#f43f5e",
-      border: "rgba(244, 63, 94, 0.35)",
-      bg: "rgba(244, 63, 94, 0.1)",
-    };
-  }
+  const subagentPillTone = useMemo(() => resolveSubagentPillTone(summary), [summary]);
 
   const handleSubagentPillStyle = useCallback(
     ({ hovered }: { hovered?: boolean }) => [
@@ -1034,10 +1030,10 @@ export interface PartitionedSubagentForest {
 export type SubagentRole = "supervisor" | "lead" | "builder" | "checker";
 
 export const SUBAGENT_ROLE_LABEL: Record<SubagentRole, string> = {
-  supervisor: "Supervisor",
+  supervisor: "Orchestrator",
   lead: "Lead",
-  builder: "Builder",
-  checker: "Checker",
+  builder: "Peer · Builder",
+  checker: "Peer · Checker",
 };
 
 const EMPTY_BRANCH_BY_WORKSPACE: ReadonlyMap<string, string> = new Map();
@@ -1132,19 +1128,31 @@ const SUBAGENT_ROLE_RANK: Record<SubagentRole, number> = {
 };
 
 /**
- * Which SLP seat a row holds, read from its provider id (`slp-lead`, `slp-opencode-builder`,
+ * Which SLP seat a provider id names (`slp-supervisor`, `slp-lead`, `slp-opencode-builder`,
  * `slp-claude-checker`, `slp-final-reviewer` …). Checkers, reviewers and advisors all verify
- * someone else's work, so they share the Checker seat. Non-SLP rows have no seat.
+ * someone else's work, so they share the Checker seat. Non-SLP providers have no seat.
  */
+export function deriveSlpRoleFromProvider(
+  provider: string | null | undefined,
+): SubagentRole | null {
+  const normalized = (provider ?? "").trim().toLowerCase();
+  if (!normalized) return null;
+  if (normalized.includes("supervisor")) return "supervisor";
+  if (normalized.includes("lead")) return "lead";
+  if (normalized.includes("builder")) return "builder";
+  if (
+    normalized.includes("checker") ||
+    normalized.includes("reviewer") ||
+    normalized.includes("advisor")
+  ) {
+    return "checker";
+  }
+  return null;
+}
+
 export function deriveSubagentRole(row: SubagentRow): SubagentRole | null {
   if (row.kind !== "paseo") return null;
-  const provider = row.provider.toLowerCase();
-  if (provider.includes("supervisor")) return "supervisor";
-  if (provider.includes("lead")) return "lead";
-  if (provider.includes("builder")) return "builder";
-  if (provider.includes("checker") || provider.includes("reviewer") || provider.includes("advisor"))
-    return "checker";
-  return null;
+  return deriveSlpRoleFromProvider(row.provider);
 }
 
 export function subagentRoleRank(row: SubagentRow): number {
@@ -1593,6 +1601,7 @@ const SubagentTreeNodeView = memo(function SubagentTreeNodeView({
   branchByWorkspace: ReadonlyMap<string, string>;
 }) {
   const { row } = node;
+  const nodeRole = useMemo(() => deriveSubagentRole(row), [row]);
   const rowTargetKey =
     row.kind === "paseo" ? `paseo:${row.id}` : `provider:${row.parentAgentId}:${row.id}`;
   return (
@@ -1607,7 +1616,12 @@ const SubagentTreeNodeView = memo(function SubagentTreeNodeView({
         branchByWorkspace={branchByWorkspace}
       />
       {node.children.length > 0 ? (
-        <View style={styles.treeChildrenIndent}>
+        <View
+          style={[
+            styles.treeChildrenIndent,
+            nodeRole ? { borderLeftColor: getSlpRolePresentation(nodeRole).tone.border } : null,
+          ]}
+        >
           {node.children.map((child) => (
             <SubagentTreeNodeView
               key={`${child.row.kind}_${child.row.id}`}
