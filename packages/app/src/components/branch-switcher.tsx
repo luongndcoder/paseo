@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, GitBranch, GitMerge } from "lucide-react-native";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import GitBranch from "lucide-react-native/icons/git-branch";
+import GitMerge from "lucide-react-native/icons/git-merge";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { Combobox, ComboboxItem, type ComboboxProps } from "@/components/ui/combobox";

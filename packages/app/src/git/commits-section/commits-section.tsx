@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PanResponder, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { PanResponder, Platform, Pressable, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { useCheckoutCommitsQuery, type CheckoutCommitsQueryResult } from "@/git/use-commits-query";
 import { ThemedChevron, chevronColorMapping } from "@/git/themed-chevron";
 import { treeRowPaddingLeft } from "@/components/tree-primitives";
+import { ScrollView } from "@/components/ui/scroll-view";
 import { normalizeBranchOptionName } from "@/utils/branch-suggestions";
 import { CommitRow } from "./commit-row";
 
@@ -284,10 +285,13 @@ export function CommitsSection({
 
 const styles = StyleSheet.create((theme) => ({
   container: {
+    // Keep room for changed files; short histories still use their natural height.
+    maxHeight: "50%",
+    flexShrink: 1,
+    minHeight: 0,
     borderTopWidth: theme.borderWidth[1],
     borderTopColor: theme.colors.border,
     backgroundColor: theme.colors.surface0,
-    flexShrink: 0,
   },
   resizeHandle: {
     height: 8,
@@ -380,6 +384,11 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundMuted,
     paddingHorizontal: theme.spacing[2],
     paddingBottom: 4,
+  },
+  scrollView: {
+    flexGrow: 0,
+    flexShrink: 1,
+    minHeight: 0,
   },
   noWorkspaceCommitsRow: {
     flexDirection: "row",

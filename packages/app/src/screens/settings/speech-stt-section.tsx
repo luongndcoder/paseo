@@ -210,12 +210,10 @@ export function SpeechSttSettingsSection({ serverId }: { serverId: string }) {
       style={styles.section}
     >
       <View style={settingsStyles.card} testID="host-page-speech-stt-card">
-        <View style={settingsStyles.row}>
-          <View style={settingsStyles.rowContent}>
-            <Text style={settingsStyles.rowTitle}>Dictation STT Engine</Text>
-            <Text style={settingsStyles.rowHint}>
-              Speech-to-text engine for microphone dictation input
-            </Text>
+        <View style={styles.row}>
+          <View style={styles.rowContent}>
+            <Text style={styles.rowTitle}>Dictation STT Engine</Text>
+            <Text style={styles.rowHint}>Speech-to-text engine for microphone dictation input</Text>
           </View>
           <DropdownMenu>
             <DropdownTrigger
@@ -241,10 +239,10 @@ export function SpeechSttSettingsSection({ serverId }: { serverId: string }) {
           </DropdownMenu>
         </View>
 
-        <View style={[settingsStyles.row, settingsStyles.rowBorder]}>
-          <View style={settingsStyles.rowContent}>
-            <Text style={settingsStyles.rowTitle}>Realtime Voice Mode STT</Text>
-            <Text style={settingsStyles.rowHint}>
+        <View style={[styles.row, settingsStyles.rowBorder]}>
+          <View style={styles.rowContent}>
+            <Text style={styles.rowTitle}>Realtime Voice Mode STT</Text>
+            <Text style={styles.rowHint}>
               Streaming transcription provider for hands-free voice sessions
             </Text>
           </View>
@@ -272,10 +270,10 @@ export function SpeechSttSettingsSection({ serverId }: { serverId: string }) {
           </DropdownMenu>
         </View>
 
-        <View style={[settingsStyles.row, settingsStyles.rowBorder]}>
-          <View style={settingsStyles.rowContent}>
-            <Text style={settingsStyles.rowTitle}>Primary Language</Text>
-            <Text style={settingsStyles.rowHint}>
+        <View style={[styles.row, settingsStyles.rowBorder]}>
+          <View style={styles.rowContent}>
+            <Text style={styles.rowTitle}>Primary Language</Text>
+            <Text style={styles.rowHint}>
               Used for offline Local Sherpa model selection & language hints
             </Text>
           </View>
@@ -306,8 +304,8 @@ export function SpeechSttSettingsSection({ serverId }: { serverId: string }) {
         <View style={[styles.sonioxPanel, settingsStyles.rowBorder]}>
           <View style={styles.sonioxHeaderRow}>
             <View style={styles.sonioxTitleGroup}>
-              <Text style={settingsStyles.rowTitle}>Soniox Realtime WebSocket API</Text>
-              <Text style={settingsStyles.rowHint}>
+              <Text style={styles.rowTitle}>Soniox Realtime WebSocket API</Text>
+              <Text style={styles.rowHint}>
                 Streams 16kHz PCM16 audio to wss://stt-rt.soniox.com with automatic Local Sherpa
                 fallback on disconnect or missing key
               </Text>
@@ -424,6 +422,26 @@ export function SpeechSttSettingsSection({ serverId }: { serverId: string }) {
 const styles = StyleSheet.create((theme) => ({
   section: {
     marginBottom: theme.spacing[4],
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: theme.spacing[4],
+    paddingHorizontal: theme.spacing[4],
+  },
+  rowContent: {
+    flex: 1,
+    marginRight: theme.spacing[3],
+  },
+  rowTitle: {
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.base,
+  },
+  rowHint: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    marginTop: theme.spacing[1],
   },
   sonioxPanel: {
     paddingHorizontal: theme.spacing[4],

@@ -1,15 +1,16 @@
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { FolderOpen } from "lucide-react-native";
+import FolderOpen from "lucide-react-native/icons/folder-open";
 import { withUnistyles } from "react-native-unistyles";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ContextMenuItem } from "@/components/ui/context-menu";
-import { isWeb } from "@/constants/platform";
 import { useToast } from "@/contexts/toast-context";
+import { useIsLocalExecution } from "@/hooks/use-is-local-daemon";
 import type { Theme } from "@/styles/theme";
 import { openDesktopTarget, useDesktopOpenTargets } from "@/workspace/desktop-open-targets";
 
 interface OpenInFileManagerMenuItemProps {
+  serverId: string | null | undefined;
   path?: string | null;
   testID: string;
   surface?: "context" | "dropdown";
@@ -24,15 +25,17 @@ const foregroundMutedColorMapping = (theme: Theme) => ({
 const leadingIcon = <ThemedFolderOpen size={14} uniProps={foregroundMutedColorMapping} />;
 
 export function OpenInFileManagerMenuItem({
+  serverId,
   path,
   testID,
   surface = "dropdown",
 }: OpenInFileManagerMenuItemProps) {
   const { t } = useTranslation();
   const toast = useToast();
+  const isLocalDaemon = useIsLocalExecution(serverId ?? "");
   const workspacePath = path?.trim() ?? "";
   const { targets } = useDesktopOpenTargets({
-    isLocalExecution: isWeb && workspacePath.length > 0,
+    isLocalExecution: isLocalDaemon && workspacePath.length > 0,
   });
   const fileManagerTarget = targets.find((target) => target.kind === "file-manager");
 
@@ -47,7 +50,7 @@ export function OpenInFileManagerMenuItem({
     });
   }, [fileManagerTarget, t, toast, workspacePath]);
 
-  if (!isWeb || !fileManagerTarget || workspacePath.length === 0) {
+  if (!isLocalDaemon || !fileManagerTarget || workspacePath.length === 0) {
     return null;
   }
 

@@ -1,10 +1,5 @@
 import { memo, type ReactElement, useCallback, useMemo, useState } from "react";
-import {
-  Pressable,
-  Text,
-  View,
-  type GestureResponderEvent,
-} from "react-native";
+import { Pressable, Text, View, type GestureResponderEvent } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useWorkspaceFileDragSource } from "@/attachments/use-workspace-file-drag-source";
 import { DiffStat } from "@/components/diff-stat";
@@ -12,6 +7,7 @@ import { FileActionsContextMenuContent } from "@/components/file-actions-menu";
 import { FileChangeIcon } from "@/components/file-change-icon";
 import { MaterialFileIcon } from "@/components/material-file-icon";
 import {
+  TreeIndentGuides,
   treeRowPaddingLeft,
   workspaceTreeRowStyles,
   WORKSPACE_PANE_TRAILING_GLYPH_RAIL,
@@ -21,6 +17,7 @@ import {
 } from "@/components/tree-primitives";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { WorkingDiffWorkspaceFileDragScope } from "@/git/diff-document";
 import { useFileHeaderInteraction } from "@/git/file-header-interaction";
 import {
   diffFileChangeKind,
@@ -33,7 +30,7 @@ import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 
 export interface FileHeaderProps {
   file: DiffFileHeader;
-  workspaceFileDragScope?: { serverId: string; workspaceId: string };
+  workspaceFileDragScope?: WorkingDiffWorkspaceFileDragScope;
   bodyVisible: boolean;
   showsBodyState?: boolean;
   isSelected?: boolean;
@@ -282,6 +279,21 @@ function FileHeaderQuickActions({
   );
 }
 
+function resolveWorkspaceFileDragInput(input: {
+  file: DiffFileHeader;
+  interactive: boolean;
+  workspaceFileDragScope?: WorkingDiffWorkspaceFileDragScope;
+}) {
+  const { file, interactive, workspaceFileDragScope } = input;
+  return {
+    enabled: interactive && workspaceFileDragScope !== undefined,
+    disabled: file.isDeleted,
+    serverId: workspaceFileDragScope?.serverId,
+    workspaceId: workspaceFileDragScope?.workspaceId ?? null,
+    path: workspaceFileDragScope?.resolvePath(file.path) ?? "",
+  };
+}
+
 export const FileHeader = memo(function FileHeader({
   file,
   workspaceFileDragScope,
@@ -302,13 +314,9 @@ export const FileHeader = memo(function FileHeader({
   ...actions
 }: FileHeaderProps) {
   const hover = useFileHeaderHover(interactive, onActiveChange);
-  const dragSourceRef = useWorkspaceFileDragSource({
-    enabled: interactive,
-    disabled: file.isDeleted,
-    workspaceId: null,
-    path: file.path,
-    ...workspaceFileDragScope,
-  });
+  const dragSourceRef = useWorkspaceFileDragSource(
+    resolveWorkspaceFileDragInput({ file, interactive, workspaceFileDragScope }),
+  );
   const interaction = useFileHeaderInteraction({
     path: file.path,
     enabled: interactive,
@@ -446,6 +454,7 @@ export const FileHeader = memo(function FileHeader({
         aria-expanded={expandedAriaValue(showsBodyState, bodyVisible)}
         aria-selected={isSelected}
       >
+        <TreeIndentGuides depth={depth} />
         {renderedContent}
       </ContextMenuTrigger>
     );
@@ -455,6 +464,7 @@ export const FileHeader = memo(function FileHeader({
         style={[pressableStyle, canvasRendered && styles.canvasInteraction]}
         accessibilityLabel={accessibilityLabel}
       >
+        <TreeIndentGuides depth={depth} />
         {renderedContent}
       </View>
     );
@@ -535,8 +545,8 @@ const styles = StyleSheet.create((theme) => ({
     paddingLeft: theme.spacing[3],
     paddingRight: WORKSPACE_PANE_TRAILING_GLYPH_RAIL,
   },
-  documentActive: { backgroundColor: theme.colors.surface1 },
-  documentPressFeedback: { backgroundColor: theme.colors.surface1 },
+  documentActive: { backgroundColor: theme.colors.surfaceHover },
+  documentPressFeedback: { backgroundColor: theme.colors.surfaceSelected },
   canvasInteraction: {
     backgroundColor: "transparent",
     borderColor: "transparent",

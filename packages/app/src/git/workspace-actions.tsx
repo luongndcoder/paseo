@@ -9,13 +9,14 @@ import { useGitActions } from "@/git/use-actions";
 
 interface WorkspaceActionsProps {
   serverId: string;
-  workspaceId?: string | null;
+  workspaceId: string;
   cwd: string;
 }
 
 export function WorkspaceActions({ serverId, workspaceId, cwd }: WorkspaceActionsProps) {
   const { gitActions, currentBranchName, isGit } = useGitActions({
     serverId,
+    workspaceId,
     cwd,
     icons: GIT_ACTION_ICONS,
   });
@@ -49,7 +50,7 @@ export function WorkspaceActions({ serverId, workspaceId, cwd }: WorkspaceAction
       <BranchSwitcher
         currentBranchName={currentBranchName}
         serverId={serverId}
-        workspaceId={workspaceId ?? cwd}
+        workspaceId={workspaceId}
         workspaceDirectory={cwd}
         isGitCheckout={isGit}
         onOpenConflictResolver={handleOpenConflictResolver}

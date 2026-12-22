@@ -718,7 +718,7 @@ const styles = StyleSheet.create((theme) => ({
     borderRightColor: theme.colors.border,
   },
   splitEmptyCellBg: {
-    backgroundColor: theme.colors.surfaceDiffEmpty,
+    backgroundColor: theme.colors.surface1,
   },
   rowAddBg: {
     backgroundColor:

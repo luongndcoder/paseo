@@ -25,6 +25,7 @@ import com.swmansion.enriched.markdown.renderer.SpanStyleCache
 import com.swmansion.enriched.markdown.segments.TableContainerView
 import com.swmansion.enriched.markdown.spans.LinkSpan
 import com.swmansion.enriched.markdown.styles.StyleConfig
+import com.swmansion.enriched.markdown.utils.text.view.SelectionMenuConfig
 import com.swmansion.enriched.markdown.test.MarkdownRenderTestSupport.render
 import com.swmansion.enriched.markdown.test.TestAstFactory.paragraph
 import com.swmansion.enriched.markdown.test.TestAstFactory.taskListItem
@@ -162,6 +163,7 @@ class LongPressSelectionInterceptTest {
   private fun linkSpannable(
     text: String,
     linkEnd: Int,
+    onLongPress: ((String) -> Unit)? = null,
     onPress: (String, String) -> Unit,
   ): SpannableStringBuilder {
     val style = createStyleConfig()
@@ -172,7 +174,7 @@ class LongPressSelectionInterceptTest {
         LinkSpan(
           url = "https://example.com",
           onLinkPress = onPress,
-          onLinkLongPress = null,
+          onLinkLongPress = onLongPress,
           styleCache = cache,
           blockStyle = blockStyle,
           context = context,
@@ -257,6 +259,31 @@ class LongPressSelectionInterceptTest {
 
     table.dispatchTouchEvent(motionEvent(downTime, MotionEvent.ACTION_UP, startX - slop * 6f, startY))
   }
+  @Test
+  fun tableCellsUseNativeTextSelectionInsteadOfWholeTableLongPress() {
+    val table = TableContainerView(context, createStyleConfig())
+    table.selectionMenuConfig =
+      SelectionMenuConfig(copyLabel = "Copied", copyAsMarkdownLabel = "Copy as Markdown")
+    table.setSelectionColors(Color.BLUE, null)
+    val header = MarkdownASTNode(NodeType.TableHeaderCell, children = listOf(text("Service")))
+    val cell = MarkdownASTNode(NodeType.TableCell, children = listOf(text("systemctl restart api")))
+    val row = MarkdownASTNode(NodeType.TableRow, children = listOf(header, cell))
+    val body = MarkdownASTNode(NodeType.TableBody, children = listOf(row))
+    table.applyTableNode(MarkdownASTNode(NodeType.Table, children = listOf(body)))
+
+    val cells = collectViewsOfType(table, TextView::class.java).filter { it.text.isNotEmpty() }
+    assertEquals(2, cells.size)
+    assertTrue("Table cell text must be selectable", cells.all { it.isTextSelectable })
+    assertTrue("Table cell text must expose a selection action mode", cells.all { it.customSelectionActionModeCallback != null })
+    assertEquals(Color.BLUE, cells.first().highlightColor)
+
+    val cellView = cells.first { it.text.toString() == "systemctl restart api" }
+    Selection.setSelection(cellView.text as Spannable, 0, "systemctl".length)
+    assertEquals("systemctl", cellView.text.subSequence(cellView.selectionStart, cellView.selectionEnd).toString())
+
+    table.setIsSelectable(false)
+    assertTrue("Non-selectable table cells must honor the prop", cells.none { it.isTextSelectable })
+  }
 
   @Test
   fun verticalSwipeStartingOnCheckboxReleasesParentInterceptAndScrolls() {
@@ -306,6 +333,49 @@ class LongPressSelectionInterceptTest {
 
     assertTrue("Parent ScrollView must scroll after vertical swipe starting on a checkbox", scrollView.scrollY > 0)
     assertFalse("Cancelled checkbox drag must not fire tap callback", tapped)
+  }
+
+  @Test
+  fun selectableLinkLongPressConsumesLongClickWithoutSelectingOrTapping() {
+    for (view in listOf(EnrichedMarkdownInternalText(context), EnrichedMarkdownText(context))) {
+      var longPressed = false
+      var pressed = false
+      val text = linkSpannable("Example link prose", 12, { longPressed = true }) { _, _ -> pressed = true }
+      when (view) {
+        is EnrichedMarkdownInternalText -> view.applyStyledText(text)
+        is EnrichedMarkdownText -> {
+          view.setText(text, TextView.BufferType.SPANNABLE)
+          view.setIsSelectable(true)
+        }
+      }
+      val parent = layoutInParent(view)
+      val (x, y) = pointOnChar(view, 2)
+      val downTime = SystemClock.uptimeMillis()
+      view.onTouchEvent(motionEvent(downTime, MotionEvent.ACTION_DOWN, x, y))
+      assertTrue(view.performLongClick())
+      assertTrue("Link long press must fire", longPressed)
+      assertFalse("Link long press must not start selection", view.hasSelection())
+      view.onTouchEvent(motionEvent(downTime, MotionEvent.ACTION_UP, x, y))
+      assertFalse("Long press must not also fire a tap", pressed)
+      assertFalse("Link touch must release parent intercept", parent.disallowIntercept)
+    }
+  }
+
+  @Test
+  fun proseLongPressDelegatesToTextView() {
+    val view = EnrichedMarkdownInternalText(context)
+    var longPressed = false
+    var delegated = false
+    view.applyStyledText(linkSpannable("Example link prose", 12, { longPressed = true }) { _, _ -> })
+    view.setOnLongClickListener { delegated = true; true }
+    layoutInParent(view)
+    val (x, y) = pointOnChar(view, 15)
+    val downTime = SystemClock.uptimeMillis()
+    view.onTouchEvent(motionEvent(downTime, MotionEvent.ACTION_DOWN, x, y))
+    assertTrue(view.performLongClick())
+    assertTrue("Prose must reach the platform long-click handler", delegated)
+    assertFalse(longPressed)
+    view.onTouchEvent(motionEvent(downTime, MotionEvent.ACTION_UP, x, y))
   }
 
   @Test
@@ -391,6 +461,20 @@ class LongPressSelectionInterceptTest {
       }
     }
     error("No ${type.simpleName} found under $root")
+  }
+
+  private fun <T : View> collectViewsOfType(
+    root: View,
+    type: Class<T>,
+  ): List<T> {
+    val result = mutableListOf<T>()
+    if (type.isInstance(root)) result.add(type.cast(root)!!)
+    if (root is android.view.ViewGroup) {
+      for (i in 0 until root.childCount) {
+        result.addAll(collectViewsOfType(root.getChildAt(i), type))
+      }
+    }
+    return result
   }
 
   private companion object {

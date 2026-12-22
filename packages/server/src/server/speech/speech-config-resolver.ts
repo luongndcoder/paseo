@@ -26,8 +26,9 @@ function resolveExternalDictationSttCommand(params: {
 }): string | undefined {
   const fromEnv = params.env[EXTERNAL_STT_COMMAND_ENV]?.trim();
   const dictationStt = params.persisted.features?.dictation?.stt;
-  const fromConfig =
-    (dictationStt?.provider === "external" ? dictationStt.external?.command : undefined)?.trim();
+  const fromConfig = (
+    dictationStt?.provider === "external" ? dictationStt.external?.command : undefined
+  )?.trim();
   const command = fromEnv || fromConfig;
   return command ? command : undefined;
 }

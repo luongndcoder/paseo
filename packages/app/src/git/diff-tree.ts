@@ -109,7 +109,7 @@ export function buildDiffTree(files: DiffFileHeader[]): DiffTreeDirNode {
  * Groups modified files by their full parent directory path (depth 0 folder rows)
  * with files directly inside at depth 1, eliminating deep staircase nesting.
  */
-export function buildFlatDirectoryDiffTree(files: ParsedDiffFile[]): DiffTreeDirNode {
+export function buildFlatDirectoryDiffTree(files: DiffFileHeader[]): DiffTreeDirNode {
   const hierarchicalRoot = buildDiffTree(files);
   const root: DiffTreeDirNode = { kind: "dir", dirPath: "", name: "", children: [] };
   const dirByPath = new Map<string, DiffTreeDirNode>();

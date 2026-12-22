@@ -4,6 +4,7 @@ import { createAgentMessageDeliveryStub } from "./test-utils/session-stubs.js";
 import {
   createMessageReceiptsStub,
   createTestCreationService,
+  createTestProjectConfigResources,
 } from "./test-utils/session-stubs.js";
 import os from "node:os";
 import path from "node:path";
@@ -12,6 +13,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { Session } from "./session.js";
 import type { SessionOptions } from "./session.js";
+import { ProjectIconStore } from "../utils/project-custom-icon.js";
 import { OWNER_PERMISSIONS } from "./authorization/index.js";
 import { createTestPaseoDaemon } from "./test-utils/paseo-daemon.js";
 import { asInternals, createStub } from "./test-utils/class-mocks.js";
@@ -50,7 +52,9 @@ describe("snapshot mutation ownership boundary", () => {
 
       const applySnapshotSpy = vi.spyOn(daemonHandle.daemon.agentStorage, "applySnapshot");
 
-      await daemonHandle.daemon.agentManager.setAgentModel(snapshot.id, "gpt-5.4-mini");
+      await daemonHandle.daemon.agentManager.applyAgentConfig(snapshot.id, {
+        modelId: "gpt-5.4-mini",
+      });
       await daemonHandle.daemon.agentManager.flush();
 
       expect(applySnapshotSpy.mock.calls.length).toBeGreaterThanOrEqual(1);
@@ -81,14 +85,11 @@ describe("snapshot mutation ownership boundary", () => {
       attentionReason: null,
       attentionTimestamp: null,
     };
-    const archiveSnapshot = vi.fn(async (_agentId: string, archivedAt: string) => {
+    const archiveAgentForClient = vi.fn(async (_agentId: string) => {
+      const archivedAt = new Date().toISOString();
       storedRecord.archivedAt = archivedAt;
       storedRecord.updatedAt = archivedAt;
-      return {
-        ...storedRecord,
-        archivedAt,
-        updatedAt: archivedAt,
-      };
+      return { archivedAt };
     });
     const updateAgentMetadata = vi.fn(async () => undefined);
     const directStorageWrite = vi.fn(async () => {
@@ -117,6 +118,7 @@ describe("snapshot mutation ownership boundary", () => {
         messageReceipts: createMessageReceiptsStub(),
         agentMessages: createAgentMessageDeliveryStub(),
         creationService: createTestCreationService(),
+        ...createTestProjectConfigResources(),
         clientId: "test-client",
         permissions: OWNER_PERMISSIONS,
         onMessage,
@@ -124,14 +126,16 @@ describe("snapshot mutation ownership boundary", () => {
         downloadTokenStore: createStub<SessionOptions["downloadTokenStore"]>({}),
         pushNotifications: createStub<SessionOptions["pushNotifications"]>({}),
         paseoHome: "/tmp/paseo-test",
+        projectIconStore: new ProjectIconStore({ paseoHome: "/tmp/paseo-test" }),
         agentManager: createStub<SessionOptions["agentManager"]>({
           subscribe: () => () => {},
           listAgents: () => [],
           getAgent: () => null,
-          archiveSnapshot,
+          archiveAgentForClient,
           updateAgentMetadata,
         }),
         agentStorage: createStub<SessionOptions["agentStorage"]>({
+          onRecordChange: () => () => {},
           list: async () => [],
           get: async () => storedRecord,
           applySnapshot: directStorageWrite,
@@ -168,7 +172,7 @@ describe("snapshot mutation ownership boundary", () => {
     );
 
     const archiveResult = await session.archiveAgentForClose("agent-1");
-    expect(archiveSnapshot).toHaveBeenCalledTimes(1);
+    expect(archiveAgentForClient).toHaveBeenCalledExactlyOnceWith("agent-1");
     expect(archiveResult.archivedAt).toBeTruthy();
 
     await session.handleUpdateAgentRequest(
