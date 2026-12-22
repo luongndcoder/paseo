@@ -22,7 +22,20 @@ export const subscriptionNotificationEvents = {
 } as const;
 
 const NOTIFICATION_MESSAGE_LIMIT = 4000;
+const JSON_NOTIFICATION_MESSAGE_LIMIT = 16_000;
 const NOTIFICATION_ERROR_LIMIT = 2000;
+
+/** A compact JSON handoff (e.g. an SLP checker review) stays intact a little longer. */
+function isJsonPayload(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return false;
+  try {
+    JSON.parse(trimmed);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 interface SubscriptionNotificationBodyInput {
   targetAgentId: string;
@@ -111,9 +124,12 @@ export function formatSubscriptionNotificationBody(
 
   let lastAssistantMessage = params.lastAssistantMessage?.trim();
   if (lastAssistantMessage) {
-    if (lastAssistantMessage.length > NOTIFICATION_MESSAGE_LIMIT) {
-      const omitted = lastAssistantMessage.length - NOTIFICATION_MESSAGE_LIMIT;
-      lastAssistantMessage = `${lastAssistantMessage.slice(0, NOTIFICATION_MESSAGE_LIMIT)}\n[truncated ${omitted} chars; use get_agent_activity for the full response]`;
+    const limit = isJsonPayload(lastAssistantMessage)
+      ? JSON_NOTIFICATION_MESSAGE_LIMIT
+      : NOTIFICATION_MESSAGE_LIMIT;
+    if (lastAssistantMessage.length > limit) {
+      const omitted = lastAssistantMessage.length - limit;
+      lastAssistantMessage = `${lastAssistantMessage.slice(0, limit)}\n[truncated ${omitted} chars; use get_agent_activity for the full response]`;
     }
     sections.push(`<agent-response>\n${lastAssistantMessage}\n</agent-response>`);
   }

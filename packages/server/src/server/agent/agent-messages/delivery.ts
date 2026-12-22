@@ -67,6 +67,12 @@ interface Message {
   clearPendingPermissions?: boolean;
   /** Absent: queue. */
   activeTurnBehavior?: AgentMessageBehavior;
+  /**
+   * Skip the 2-second coalescing window when the recipient is idle and this is the only queued
+   * message, so a single finish notice wakes its parent immediately while parallel siblings
+   * still batch.
+   */
+  immediateWhenIdle?: boolean;
   /** The sender's identity for retries of `messageId`. Another value under that id conflicts. */
   fingerprint?: string;
   beforeDispatch?: () => void;
@@ -84,7 +90,9 @@ export type DirectSendResult<Result extends PromptDispatchResult> =
   | Result
   | { disposition: "queued"; receipt: AgentMessageReceipt };
 /** What a queued message is. Urgency and the hold change while it waits. */
-type QueuedContent = Omit<EnqueueStoreInput, "urgency" | "held" | "insertBeforeId">;
+type QueuedContent = Omit<EnqueueStoreInput, "urgency" | "held" | "insertBeforeId"> & {
+  immediateWhenIdle?: boolean;
+};
 interface Admitted extends QueuedContent {
   /** claimed: a dispatch has it. It leaves the queue when the provider admits the prompt. */
   state: "queued" | "claimed" | "withdrawn" | "rejected";
@@ -1218,6 +1226,21 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
       attempt(item.recipientId);
       return;
     }
+    // A lone finish notice for an idle parent has nothing to batch with; wake it now. Parallel
+    // siblings and notices arriving while the parent is busy still coalesce in the quiet window.
+    if (
+      item.immediateWhenIdle &&
+      item.source.kind === "agent-notification" &&
+      !isRunning(item.recipientId) &&
+      inbox.messages.length === 1 &&
+      inbox.phase !== "held" &&
+      !inbox.restoring
+    ) {
+      clearCap(inbox);
+      inbox.phase = "waiting";
+      attempt(item.recipientId);
+      return;
+    }
     inbox.cancelTimer = schedule(QUIET_MS, () => attempt(item.recipientId));
     const hasWaitingHuman =
       inbox.phase === "waiting" &&
@@ -1497,6 +1520,7 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
         providerSwitch: message.providerSwitch,
         unarchive: message.unarchive !== false,
         clearPendingPermissions: message.clearPendingPermissions === true,
+        immediateWhenIdle: message.immediateWhenIdle === true,
         fingerprint,
       },
       { urgency: activeTurnBehavior === "queue" ? null : activeTurnBehavior, held: false },

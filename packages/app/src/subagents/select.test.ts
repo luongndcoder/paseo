@@ -480,6 +480,7 @@ describe("selectSubagentsForParent", () => {
         turn: { phase: "idle", cancellationRequestId: null },
         requiresAttention: true,
         createdAt,
+        lastActivityAt: AGENT_TIMESTAMP,
         model: "claude-opus-4-6",
       },
     ]);
@@ -490,6 +491,7 @@ describe("selectSubagentsForParent", () => {
       "description",
       "id",
       "kind",
+      "lastActivityAt",
       "model",
       "parentAgentId",
       "provider",

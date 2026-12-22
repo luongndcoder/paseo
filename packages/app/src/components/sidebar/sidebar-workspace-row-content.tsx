@@ -22,7 +22,10 @@ import {
   WorkspaceMetaRow,
   type WorkspaceServiceSummary,
 } from "@/components/sidebar/workspace-meta-row";
-import { WorkspaceAgentMetaRow } from "@/components/sidebar/sidebar-workspace-agent-tree";
+import {
+  WorkspaceAgentMetaRow,
+  type WorkspaceAgentSidebarSummary,
+} from "@/components/sidebar/sidebar-workspace-agent-tree";
 import { WorkspaceHoverCard } from "@/components/workspace-hover-card";
 import { isHoverPointer } from "@/components/ui/menu/menu-pointer";
 import { useRevealsWithoutHover } from "@/hooks/hover-reveal";
@@ -231,6 +234,8 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   showShortcutBadge = false,
   reserveIdleStatusIndicatorSpace = true,
   titleEditor = null,
+  agentSummary,
+  onOpenHierarchy,
   children,
 }: {
   workspace: SidebarWorkspaceRowSubject;
@@ -256,6 +261,9 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   reserveIdleStatusIndicatorSpace?: boolean;
   /** Takes the title's place, in a box exactly one title line tall, while renaming in place. */
   titleEditor?: ReactNode;
+  /** Computed once by the row and shared by the meta line, subagent tree and hierarchy view. */
+  agentSummary: WorkspaceAgentSidebarSummary;
+  onOpenHierarchy?: () => void;
   children?: ReactNode;
 }) {
   const {
@@ -325,8 +333,9 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
           <WorkspaceAgentMetaRow
             serverId={workspace.serverId}
             workspaceId={workspace.workspaceId}
-            workspaceDirectory={workspace.workspaceDirectory}
             workspaceKey={workspace.workspaceKey}
+            summary={agentSummary}
+            onOpenHierarchy={onOpenHierarchy}
           />
         </View>
       </View>

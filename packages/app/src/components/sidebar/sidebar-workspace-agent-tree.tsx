@@ -39,7 +39,6 @@ import { getParentAddressFromLabels } from "@getpaseo/protocol/agent-labels";
 import { isFinishedSubagent } from "@/subagents/archive-finished";
 import { isWorkspaceRootAgent } from "@/subagents/policies";
 import { refreshProviderSubagents, useProviderSubagentStore } from "@/subagents/provider-store";
-import { SlpHierarchyModal } from "./slp-hierarchy-modal";
 import {
   selectProviderSubagentsForParent,
   toSubagentRow,
@@ -752,20 +751,16 @@ export const WorkspaceTitleProviderBadge = memo(function WorkspaceTitleProviderB
 export const WorkspaceAgentMetaRow = memo(function WorkspaceAgentMetaRow({
   serverId,
   workspaceId,
-  workspaceDirectory,
   workspaceKey,
+  summary,
+  onOpenHierarchy,
 }: {
   serverId: string;
   workspaceId: string;
-  workspaceDirectory?: string | null;
   workspaceKey: string;
+  summary: WorkspaceAgentSidebarSummary;
+  onOpenHierarchy?: () => void;
 }) {
-  const summary = useWorkspaceAgentSidebarSummary(
-    serverId,
-    workspaceId,
-    workspaceDirectory,
-    workspaceKey,
-  );
   const getProviderIcon = useProviderIcons(serverId);
   const explicitCollapsed = useSidebarSubagentTreeStore(
     (state) => state.collapsedByWorkspaceKey[workspaceKey],
@@ -784,6 +779,14 @@ export const WorkspaceAgentMetaRow = memo(function WorkspaceAgentMetaRow({
   const handleToggleSubagentsPressOut = useCallback((event: GestureResponderEvent) => {
     event.stopPropagation();
   }, []);
+
+  const handleHierarchyPress = useCallback(
+    (event: GestureResponderEvent) => {
+      event.stopPropagation();
+      onOpenHierarchy?.();
+    },
+    [onOpenHierarchy],
+  );
 
   const handleToggleSubagentsPress = useCallback(
     (event: GestureResponderEvent) => {
@@ -971,6 +974,25 @@ export const WorkspaceAgentMetaRow = memo(function WorkspaceAgentMetaRow({
           )}
         </PressHighlight>
       ) : null}
+
+      {hasSubagents && onOpenHierarchy ? (
+        <PressHighlight
+          accessibilityRole="button"
+          accessibilityLabel="Open SLP hierarchy"
+          onPressIn={handleToggleSubagentsPressIn}
+          onPressOut={handleToggleSubagentsPressOut}
+          onPress={handleHierarchyPress}
+          {...({
+            onPointerDown: (e: { stopPropagation?: () => void }) => e.stopPropagation?.(),
+            onMouseDown: (e: { stopPropagation?: () => void }) => e.stopPropagation?.(),
+          } as object)}
+          hitSlop={4}
+          style={styles.hierarchyIconPill}
+          testID={`workspace-slp-hierarchy-${workspaceKey}`}
+        >
+          <Network size={10} color="#a78bfa" />
+        </PressHighlight>
+      ) : null}
     </View>
   );
 });
@@ -1001,6 +1023,35 @@ export const SUBAGENT_ROLE_LABEL: Record<SubagentRole, string> = {
   builder: "Builder",
   checker: "Checker",
 };
+
+const EMPTY_BRANCH_BY_WORKSPACE: ReadonlyMap<string, string> = new Map();
+
+/**
+ * Branch of every workspace on this host, read once per tree/modal instead of one store
+ * subscription per subagent row.
+ */
+export function useWorkspaceBranchMap(serverId: string): ReadonlyMap<string, string> {
+  const workspaces = useSessionStore((state) => state.sessions[serverId]?.workspaces);
+  return useMemo(() => {
+    if (!workspaces || workspaces.size === 0) return EMPTY_BRANCH_BY_WORKSPACE;
+    const branches = new Map<string, string>();
+    for (const [workspaceId, workspace] of workspaces) {
+      const branch = workspace.gitRuntime?.currentBranch;
+      if (branch) branches.set(workspaceId, branch);
+    }
+    return branches;
+  }, [workspaces]);
+}
+
+export function resolveRowBranch(
+  row: SubagentRow,
+  workspace: Pick<SidebarWorkspaceEntry, "currentBranch">,
+  branchByWorkspace: ReadonlyMap<string, string>,
+): string | null {
+  if (row.kind !== "paseo") return null;
+  const rowBranch = row.workspaceId ? branchByWorkspace.get(row.workspaceId) : null;
+  return rowBranch ?? workspace.currentBranch ?? null;
+}
 
 export interface SlpRolePresentation {
   label: string;
@@ -1111,7 +1162,19 @@ function rowParentKey(row: SubagentRow): string | null {
  * (workspace roots, filtered-out agents, other hosts) stay top-level. Siblings keep seat
  * order, oldest first. Cycles fall back to top level rather than recursing forever.
  */
+const forestCache = new WeakMap<readonly SubagentRow[], SubagentTreeNode[]>();
+
 export function buildSubagentForest(rows: readonly SubagentRow[]): SubagentTreeNode[] {
+  if (Array.isArray(rows)) {
+    const cached = forestCache.get(rows);
+    if (cached) return cached;
+  }
+  const forest = buildSubagentForestUncached(rows);
+  if (Array.isArray(rows)) forestCache.set(rows, forest);
+  return forest;
+}
+
+function buildSubagentForestUncached(rows: readonly SubagentRow[]): SubagentTreeNode[] {
   const byKey = new Map<string, SubagentRow>();
   for (const row of rows) byKey.set(rowKey(row), row);
   const childrenOf = new Map<string, SubagentRow[]>();
@@ -1268,29 +1331,54 @@ export function isRowActive(row: SubagentRow): boolean {
  */
 export const SidebarWorkspaceSubagentTree = memo(function SidebarWorkspaceSubagentTree({
   workspace,
+  summary,
   inStatusGroup = false,
 }: {
   workspace: SidebarWorkspaceEntry;
+  summary: WorkspaceAgentSidebarSummary;
   inStatusGroup?: boolean;
 }) {
   const resolvedWorkspaceKey =
     workspace.workspaceKey || `${workspace.serverId}:${workspace.workspaceId}`;
-  const summary = useWorkspaceAgentSidebarSummary(
-    workspace.serverId,
-    workspace.workspaceId,
-    workspace.workspaceDirectory,
-    resolvedWorkspaceKey,
-  );
-  const { entries: providerEntries } = useProvidersSnapshot(workspace.serverId);
-  const resolveCodingAgent = useCallback(
-    (provider: string) => resolveCodingAgentInfo(provider, providerEntries),
-    [providerEntries],
-  );
   const explicitCollapsed = useSidebarSubagentTreeStore(
     (state) => state.collapsedByWorkspaceKey[resolvedWorkspaceKey],
   );
   const hasActiveSubagent = summary.runningSubagentCount > 0 || summary.needsInputSubagentCount > 0;
   const isCollapsed = explicitCollapsed ?? !hasActiveSubagent;
+  if (workspace.archivingAt !== null || summary.subagents.length === 0 || isCollapsed) {
+    return null;
+  }
+  return (
+    <ExpandedSubagentTree
+      workspace={workspace}
+      summary={summary}
+      resolvedWorkspaceKey={resolvedWorkspaceKey}
+      inStatusGroup={inStatusGroup}
+    />
+  );
+});
+
+/**
+ * The open tree body. Kept separate so a collapsed workspace does not pay for the provider
+ * snapshot, forest build, or per-workspace store subscriptions.
+ */
+const ExpandedSubagentTree = memo(function ExpandedSubagentTree({
+  workspace,
+  summary,
+  resolvedWorkspaceKey,
+  inStatusGroup,
+}: {
+  workspace: SidebarWorkspaceEntry;
+  summary: WorkspaceAgentSidebarSummary;
+  resolvedWorkspaceKey: string;
+  inStatusGroup: boolean;
+}) {
+  const { entries: providerEntries } = useProvidersSnapshot(workspace.serverId);
+  const resolveCodingAgent = useCallback(
+    (provider: string) => resolveCodingAgentInfo(provider, providerEntries),
+    [providerEntries],
+  );
+  const branchByWorkspace = useWorkspaceBranchMap(workspace.serverId);
   const getProviderIcon = useProviderIcons(workspace.serverId);
   const [showAllArchived, setShowAllArchived] = useState(false);
   const [isToggleHovered, setIsToggleHovered] = useState(false);
@@ -1359,10 +1447,6 @@ export const SidebarWorkspaceSubagentTree = memo(function SidebarWorkspaceSubage
     [activeTargetKey, showAllArchived, summary.subagents, workingOnly],
   );
 
-  if (workspace.archivingAt !== null || summary.subagents.length === 0 || isCollapsed) {
-    return null;
-  }
-
   const parentProvider = summary.primaryAgent?.provider ?? null;
 
   return (
@@ -1374,9 +1458,6 @@ export const SidebarWorkspaceSubagentTree = memo(function SidebarWorkspaceSubage
         onMouseDown: (e: { stopPropagation?: () => void }) => e.stopPropagation?.(),
       } as object)}
     >
-      {/* SLP hierarchy: opens the full-screen per-level view (Supervisor → Lead → Peer with
-          model, coding agent and branch per seat). */}
-      <HierarchyButton workspace={workspace} />
       {/* Working-only switch: hides everything that is done, so a busy workspace shows only
           the agents that still need attention. Offered once there is anything done to hide. */}
       {totalArchivedCount > 0 ? (
@@ -1390,6 +1471,7 @@ export const SidebarWorkspaceSubagentTree = memo(function SidebarWorkspaceSubage
         activeTargetKey={activeTargetKey}
         getProviderIcon={getProviderIcon}
         resolveCodingAgent={resolveCodingAgent}
+        branchByWorkspace={branchByWorkspace}
       />
 
       {/* 2. Toggle button for older archived subagents */}
@@ -1435,44 +1517,11 @@ export const SidebarWorkspaceSubagentTree = memo(function SidebarWorkspaceSubage
         activeTargetKey={activeTargetKey}
         getProviderIcon={getProviderIcon}
         resolveCodingAgent={resolveCodingAgent}
+        branchByWorkspace={branchByWorkspace}
       />
     </View>
   );
 });
-
-/**
- * One flat row list rendered as seat sections (Lead, Builders, Checkers …), oldest first
- * inside a seat. Sections earn a header once they hold more than one row.
- */
-/**
- * One visible row list rendered as a nested Supervisor → Lead → Builder/Checker tree.
- * Children indent under their parent so the chain of command reads at a glance.
- */
-/** Sidebar entry to the full-screen SLP hierarchy view; owns its own open state. */
-function HierarchyButton({ workspace }: { workspace: SidebarWorkspaceEntry }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
-  const open = useCallback(() => setIsOpen(true), []);
-  const close = useCallback(() => setIsOpen(false), []);
-  return (
-    <>
-      <PressHighlight
-        accessibilityRole="button"
-        accessibilityLabel="Open SLP hierarchy"
-        onPress={open}
-        style={[styles.hierarchyButtonRow, isHovered && styles.treeToggleMoreRowHovered]}
-        {...({
-          onMouseEnter: () => setIsHovered(true),
-          onMouseLeave: () => setIsHovered(false),
-        } as object)}
-      >
-        <Network size={10} color="#a78bfa" />
-        <Text style={styles.hierarchyButtonText}>SLP hierarchy</Text>
-      </PressHighlight>
-      {isOpen ? <SlpHierarchyModal workspace={workspace} visible onClose={close} /> : null}
-    </>
-  );
-}
 
 const SubagentTreeForest = memo(function SubagentTreeForest({
   nodes,
@@ -1481,6 +1530,7 @@ const SubagentTreeForest = memo(function SubagentTreeForest({
   activeTargetKey,
   getProviderIcon,
   resolveCodingAgent,
+  branchByWorkspace,
 }: {
   /** Prebuilt subtree roots; the working/archived split already happened upstream. */
   nodes: readonly SubagentTreeNode[];
@@ -1489,6 +1539,7 @@ const SubagentTreeForest = memo(function SubagentTreeForest({
   activeTargetKey: string | null;
   getProviderIcon: ReturnType<typeof useProviderIcons>;
   resolveCodingAgent: (provider: string) => CodingAgentInfo | null;
+  branchByWorkspace: ReadonlyMap<string, string>;
 }) {
   return (
     <>
@@ -1501,6 +1552,7 @@ const SubagentTreeForest = memo(function SubagentTreeForest({
           activeTargetKey={activeTargetKey}
           getProviderIcon={getProviderIcon}
           resolveCodingAgent={resolveCodingAgent}
+          branchByWorkspace={branchByWorkspace}
         />
       ))}
     </>
@@ -1514,6 +1566,7 @@ const SubagentTreeNodeView = memo(function SubagentTreeNodeView({
   activeTargetKey,
   getProviderIcon,
   resolveCodingAgent,
+  branchByWorkspace,
 }: {
   node: SubagentTreeNode;
   workspace: SidebarWorkspaceEntry;
@@ -1521,6 +1574,7 @@ const SubagentTreeNodeView = memo(function SubagentTreeNodeView({
   activeTargetKey: string | null;
   getProviderIcon: ReturnType<typeof useProviderIcons>;
   resolveCodingAgent: (provider: string) => CodingAgentInfo | null;
+  branchByWorkspace: ReadonlyMap<string, string>;
 }) {
   const { row } = node;
   const rowTargetKey =
@@ -1534,6 +1588,7 @@ const SubagentTreeNodeView = memo(function SubagentTreeNodeView({
         isSelected={activeTargetKey === rowTargetKey}
         getProviderIcon={getProviderIcon}
         resolveCodingAgent={resolveCodingAgent}
+        branchByWorkspace={branchByWorkspace}
       />
       {node.children.length > 0 ? (
         <View style={styles.treeChildrenIndent}>
@@ -1546,6 +1601,7 @@ const SubagentTreeNodeView = memo(function SubagentTreeNodeView({
               activeTargetKey={activeTargetKey}
               getProviderIcon={getProviderIcon}
               resolveCodingAgent={resolveCodingAgent}
+              branchByWorkspace={branchByWorkspace}
             />
           ))}
         </View>
@@ -1591,6 +1647,7 @@ const SidebarSubagentTreeItem = memo(function SidebarSubagentTreeItem({
   isSelected,
   getProviderIcon,
   resolveCodingAgent,
+  branchByWorkspace,
 }: {
   workspace: SidebarWorkspaceEntry;
   row: SubagentRow;
@@ -1598,6 +1655,7 @@ const SidebarSubagentTreeItem = memo(function SidebarSubagentTreeItem({
   isSelected: boolean;
   getProviderIcon: ReturnType<typeof useProviderIcons>;
   resolveCodingAgent: (provider: string) => CodingAgentInfo | null;
+  branchByWorkspace: ReadonlyMap<string, string>;
 }) {
   const [isHovered, setIsHovered] = useState(false);
 
@@ -1645,6 +1703,10 @@ const SidebarSubagentTreeItem = memo(function SidebarSubagentTreeItem({
         return "Input";
       case "failed":
         return "Failed";
+      case "waiting":
+        return "Waiting";
+      case "attention":
+        return "Review";
       default:
         return "";
     }
@@ -1678,18 +1740,7 @@ const SidebarSubagentTreeItem = memo(function SidebarSubagentTreeItem({
     () => (row.kind === "paseo" ? formatShortModelName(row.model) : null),
     [row],
   );
-  const rowBranch = useSessionStore(
-    useCallback(
-      (state) => {
-        if (row.kind !== "paseo") return null;
-        const session = state.sessions[workspace.serverId];
-        const ws = row.workspaceId ? session?.workspaces.get(row.workspaceId) : undefined;
-        return ws?.gitRuntime?.currentBranch ?? null;
-      },
-      [row, workspace.serverId],
-    ),
-  );
-  const branch = row.kind === "paseo" ? (rowBranch ?? workspace.currentBranch ?? null) : null;
+  const branch = resolveRowBranch(row, workspace, branchByWorkspace);
 
   const handlePress = useCallback(
     (event: GestureResponderEvent) => {
@@ -1944,6 +1995,17 @@ const styles = StyleSheet.create((theme) => ({
   subagentTogglePillHovered: {
     opacity: 0.9,
   },
+  hierarchyIconPill: {
+    width: 21,
+    height: 19,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: "rgba(167, 139, 250, 0.35)",
+    backgroundColor: "rgba(167, 139, 250, 0.1)",
+    flexShrink: 0,
+  },
   subagentTogglePillText: {
     fontSize: 9.5,
     lineHeight: 13,
@@ -1988,21 +2050,6 @@ const styles = StyleSheet.create((theme) => ({
   },
   treeToggleMoreRowHovered: {
     backgroundColor: theme.colors.surface1,
-  },
-  hierarchyButtonRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingVertical: 3,
-    paddingHorizontal: 6,
-    borderRadius: 5,
-  },
-  hierarchyButtonText: {
-    fontSize: 10,
-    lineHeight: 13,
-    fontFamily: theme.fontFamily.ui,
-    fontWeight: "600",
-    color: "#a78bfa",
   },
   treeToggleMoreText: {
     fontSize: 9.5,

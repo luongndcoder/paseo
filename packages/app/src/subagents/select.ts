@@ -30,6 +30,8 @@ export interface PaseoSubagentRow {
   turn: Agent["turn"];
   requiresAttention: Agent["requiresAttention"];
   createdAt: Agent["createdAt"];
+  /** Last activity timestamp; absent from older daemons. */
+  lastActivityAt?: Agent["lastActivityAt"];
   /** The agent's runtime model, as reported by its provider; absent when unknown. */
   model?: string | null;
 }
@@ -88,6 +90,7 @@ export function toSubagentRow(agent: Agent): SubagentRow {
     turn: agent.turn,
     requiresAttention: agent.requiresAttention,
     createdAt: agent.createdAt,
+    lastActivityAt: agent.lastActivityAt,
     model: agent.model ?? agent.runtimeInfo?.model ?? null,
   };
 }

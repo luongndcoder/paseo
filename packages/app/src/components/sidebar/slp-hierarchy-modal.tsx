@@ -1,15 +1,18 @@
 import AlertCircle from "lucide-react-native/icons/circle-alert";
 import CheckCircle2 from "lucide-react-native/icons/circle-check";
+import Clock from "lucide-react-native/icons/clock";
 import GitFork from "lucide-react-native/icons/git-fork";
 import X from "lucide-react-native/icons/x";
 import { memo, useCallback, useMemo } from "react";
-import { Modal, ScrollView, Text, View } from "react-native";
+import { FlatList, Modal, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { StatusRing } from "@/components/status-ring";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
-import { useSessionStore } from "@/stores/session-store";
+import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
+import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
+import type { SubagentRow } from "@/subagents/select";
 import { buildSubagentRowPresentationData } from "@/subagents/track-presentation";
 import type { SidebarStateBucket } from "@/utils/sidebar-agent-state";
 import {
@@ -19,10 +22,13 @@ import {
   getProviderAccentTone,
   getSlpRolePresentation,
   resolveCodingAgentInfo,
-  useWorkspaceAgentSidebarSummary,
+  resolveRowBranch,
+  useWorkspaceBranchMap,
   type CodingAgentInfo,
   type ProviderAccentTone,
   type SubagentTreeNode,
+  type WorkspaceAgentSidebarSummary,
+  type WorkspaceRootAgentSummary,
 } from "./sidebar-workspace-agent-tree";
 
 function StatusDot({ bucket }: { bucket: SidebarStateBucket }) {
@@ -35,40 +41,58 @@ function StatusDot({ bucket }: { bucket: SidebarStateBucket }) {
   }
   if (bucket === "needs_input") return <AlertCircle size={13} color="#f59e0b" />;
   if (bucket === "failed") return <AlertCircle size={13} color="#f43f5e" />;
+  if (bucket === "waiting") return <Clock size={13} color="#38bdf8" />;
+  if (bucket === "attention") return <AlertCircle size={13} color="#f59e0b" />;
   return <CheckCircle2 size={13} color="#64748b" />;
 }
 
-/** The branch a managed agent works on: its own workspace's checkout, else the host workspace's. */
-function useRowBranch(
-  row: SubagentTreeNode["row"],
-  serverId: string,
-  fallbackBranch: string | null,
+function statusTextFor(
+  bucket: SidebarStateBucket | null | undefined,
+  row: SubagentRow | null,
 ): string | null {
-  const rowBranch = useSessionStore(
-    useCallback(
-      (state) => {
-        if (row.kind !== "paseo") return null;
-        const session = state.sessions[serverId];
-        const ws = row.workspaceId ? session?.workspaces.get(row.workspaceId) : undefined;
-        return ws?.gitRuntime?.currentBranch ?? null;
-      },
-      [row, serverId],
-    ),
-  );
-  if (row.kind !== "paseo") return null;
-  return rowBranch ?? fallbackBranch;
+  switch (bucket) {
+    case "running":
+      return "Running";
+    case "needs_input":
+      return "Needs input";
+    case "failed":
+      return "Failed";
+    case "waiting": {
+      const waitingOn = row?.kind === "paseo" ? row.waitingOn : undefined;
+      return waitingOn && waitingOn > 0 ? `Waiting on ${waitingOn}` : "Waiting";
+    }
+    case "attention":
+      return "Review";
+    default:
+      return null;
+  }
+}
+
+function formatRelativeActivity(date: Date | undefined): string | null {
+  if (!date) return null;
+  const elapsedMs = Date.now() - date.getTime();
+  if (!Number.isFinite(elapsedMs)) return null;
+  if (elapsedMs < 60_000) return "just now";
+  const minutes = Math.floor(elapsedMs / 60_000);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
 }
 
 const SlpMetaChips = memo(function SlpMetaChips({
   model,
   codingAgent,
   branch,
+  lastActivityAt,
 }: {
   model: string | null;
   codingAgent: CodingAgentInfo | null;
   branch: string | null;
+  lastActivityAt?: Date;
 }) {
-  if (!model && !codingAgent && !branch) return null;
+  const activityLabel = formatRelativeActivity(lastActivityAt);
+  if (!model && !codingAgent && !branch && !activityLabel) return null;
   const codingAgentColor = codingAgent ? getProviderAccentTone(codingAgent.id).text : "#94a3b8";
   return (
     <View style={styles.metaRow}>
@@ -95,7 +119,56 @@ const SlpMetaChips = memo(function SlpMetaChips({
           </Text>
         </View>
       ) : null}
+      {activityLabel ? (
+        <View style={styles.metaChip}>
+          <Clock size={10} color="#64748b" />
+          <Text style={styles.metaText} numberOfLines={1}>
+            {activityLabel}
+          </Text>
+        </View>
+      ) : null}
     </View>
+  );
+});
+
+const SlpSupervisorCard = memo(function SlpSupervisorCard({
+  supervisor,
+  workspace,
+  codingAgent,
+  onPress,
+}: {
+  supervisor: WorkspaceRootAgentSummary;
+  workspace: SidebarWorkspaceEntry;
+  codingAgent: CodingAgentInfo | null;
+  onPress: () => void;
+}) {
+  const canOpen = !supervisor.isDraftOrDefault;
+  return (
+    <PressHighlight
+      accessibilityRole={canOpen ? "button" : undefined}
+      accessibilityLabel={`Supervisor: ${supervisor.title?.trim() || workspace.name}`}
+      onPress={canOpen ? onPress : undefined}
+      style={[styles.card, styles.supervisorCard, { borderLeftColor: "#a78bfa" }]}
+      testID="slp-supervisor-card"
+    >
+      <View style={styles.cardMainRow}>
+        <StatusDot bucket={supervisor.statusBucket ?? "done"} />
+        <View style={[styles.seatPill, styles.supervisorPill]}>
+          <Text style={[styles.seatText, { color: "#a78bfa" }]}>Supervisor</Text>
+        </View>
+        <Text style={styles.cardTitle} numberOfLines={2}>
+          {supervisor.title?.trim() || workspace.name}
+        </Text>
+        {statusTextFor(supervisor.statusBucket, null) ? (
+          <Text style={styles.cardStatusText}>{statusTextFor(supervisor.statusBucket, null)}</Text>
+        ) : null}
+      </View>
+      <SlpMetaChips
+        model={supervisor.modelShort}
+        codingAgent={codingAgent}
+        branch={workspace.currentBranch ?? null}
+      />
+    </PressHighlight>
   );
 });
 
@@ -103,12 +176,16 @@ const SlpNodeCard = memo(function SlpNodeCard({
   node,
   depth,
   workspace,
+  branchByWorkspace,
   resolveCodingAgent,
+  onOpen,
 }: {
   node: SubagentTreeNode;
   depth: number;
   workspace: SidebarWorkspaceEntry;
+  branchByWorkspace: ReadonlyMap<string, string>;
   resolveCodingAgent: (provider: string) => CodingAgentInfo | null;
+  onOpen: (row: SubagentRow) => void;
 }) {
   const { row } = node;
   const role = useMemo(() => deriveSubagentRole(row), [row]);
@@ -123,7 +200,7 @@ const SlpNodeCard = memo(function SlpNodeCard({
     () => (row.kind === "paseo" ? resolveCodingAgent(row.provider) : null),
     [resolveCodingAgent, row],
   );
-  const branch = useRowBranch(row, workspace.serverId, workspace.currentBranch ?? null);
+  const branch = resolveRowBranch(row, workspace, branchByWorkspace);
   // Provider-owned subagents have no SLP seat; their pill names the subagent TYPE
   // ("m-doc-writer", "web-fetch"…), which is what actually tells them apart. The parent's
   // provider id reads as noise.
@@ -133,42 +210,44 @@ const SlpNodeCard = memo(function SlpNodeCard({
     row.kind === "paseo"
       ? row.title?.trim() || "Subagent"
       : row.description?.trim() || row.title?.trim() || "Subagent task";
+  const statusText = statusTextFor(presentation.statusBucket, row);
+  const handlePress = useCallback(() => onOpen(row), [onOpen, row]);
 
   return (
-    <View>
-      <View style={[styles.card, { borderLeftColor: tone.border, backgroundColor: tone.bg }]}>
-        <View style={styles.cardMainRow}>
-          <StatusDot bucket={presentation.statusBucket ?? "done"} />
-          <View style={[styles.seatPill, { borderColor: tone.border }]}>
-            {seat ? <seat.Icon size={11} color={tone.text} /> : null}
-            <Text style={[styles.seatText, { color: tone.text }]} numberOfLines={1}>
-              {pillLabel}
-            </Text>
-          </View>
-          <Text style={styles.cardTitle} numberOfLines={2}>
-            {title}
+    <PressHighlight
+      accessibilityRole="button"
+      accessibilityLabel={`${pillLabel}: ${title}`}
+      onPress={handlePress}
+      style={[
+        styles.card,
+        { marginLeft: depth * 18, borderLeftColor: tone.border, backgroundColor: tone.bg },
+      ]}
+      testID={`slp-node-${row.kind}-${row.id}`}
+    >
+      <View style={styles.cardMainRow}>
+        <StatusDot bucket={presentation.statusBucket ?? "done"} />
+        <View style={[styles.seatPill, { borderColor: tone.border }]}>
+          {seat ? <seat.Icon size={11} color={tone.text} /> : null}
+          <Text style={[styles.seatText, { color: tone.text }]} numberOfLines={1}>
+            {pillLabel}
           </Text>
         </View>
-        <SlpMetaChips model={model} codingAgent={codingAgent} branch={branch} />
+        <Text style={styles.cardTitle} numberOfLines={2}>
+          {title}
+        </Text>
+        {statusText ? <Text style={styles.cardStatusText}>{statusText}</Text> : null}
       </View>
-      {node.children.length > 0 ? (
-        <View style={styles.childrenIndent}>
-          {node.children.map((child) => (
-            <SlpNodeCard
-              key={`${child.row.kind}_${child.row.id}`}
-              node={child}
-              depth={depth + 1}
-              workspace={workspace}
-              resolveCodingAgent={resolveCodingAgent}
-            />
-          ))}
-        </View>
-      ) : null}
-    </View>
+      <SlpMetaChips
+        model={model}
+        codingAgent={codingAgent}
+        branch={branch}
+        lastActivityAt={row.kind === "paseo" ? row.lastActivityAt : undefined}
+      />
+    </PressHighlight>
   );
 });
 
-/** A level caption between sections, e.g. "LEADS · 6" or "PEERS · 24". */
+/** A level caption between sections, e.g. "LEADS · 6" or "SESSION TASKS · 24". */
 function LevelHeader({ label, count }: { label: string; count: number }) {
   return (
     <View style={styles.levelHeader}>
@@ -181,37 +260,62 @@ function LevelHeader({ label, count }: { label: string; count: number }) {
   );
 }
 
+type SlpFlatRow =
+  | { kind: "supervisor"; key: string }
+  | { kind: "header"; key: string; label: string; count: number }
+  | { kind: "node"; key: string; node: SubagentTreeNode; depth: number };
+
+type OpenTarget =
+  | { kind: "agent"; agentId: string }
+  | { kind: "provider_subagent"; parentAgentId: string; subagentId: string };
+
+function flattenTree(
+  nodes: readonly SubagentTreeNode[],
+  depth: number,
+  rows: SlpFlatRow[],
+  seen: Set<string>,
+): void {
+  for (const node of nodes) {
+    const key = `${node.row.kind}:${node.row.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({ kind: "node", key, node, depth });
+    flattenTree(node.children, depth + 1, rows, seen);
+  }
+}
+
+function countSubtree(node: SubagentTreeNode): number {
+  return 1 + node.children.reduce((sum, child) => sum + countSubtree(child), 0);
+}
+
 /**
  * Full-screen SLP hierarchy view for a workspace: the supervisor card on top, then the leads
  * with their builders and checkers nested beneath each of them, then the supervisor's own
  * session tasks (provider subagents) as the peer crowd. Every card shows the model it runs,
- * the coding agent its provider fronts, and its checkout branch.
+ * the coding agent its provider fronts, its checkout branch and recent activity. Cards open the
+ * agent's session directly.
  */
 export function SlpHierarchyModal({
   workspace,
+  summary,
   visible,
   onClose,
 }: {
   workspace: SidebarWorkspaceEntry;
+  summary: WorkspaceAgentSidebarSummary;
   visible: boolean;
   onClose: () => void;
 }) {
-  const resolvedWorkspaceKey =
-    workspace.workspaceKey || `${workspace.serverId}:${workspace.workspaceId}`;
-  const summary = useWorkspaceAgentSidebarSummary(
-    workspace.serverId,
-    workspace.workspaceId,
-    workspace.workspaceDirectory,
-    resolvedWorkspaceKey,
-  );
   const { entries: providerEntries } = useProvidersSnapshot(workspace.serverId);
   const resolveCodingAgent = useCallback(
     (provider: string) => resolveCodingAgentInfo(provider, providerEntries),
     [providerEntries],
   );
+  const branchByWorkspace = useWorkspaceBranchMap(workspace.serverId);
   const forest = useMemo(() => buildSubagentForest(summary.subagents), [summary.subagents]);
   const supervisor = summary.primaryAgent;
   const supervisorCodingAgent = supervisor ? resolveCodingAgent(supervisor.provider) : null;
+
   // Roots split by row kind: managed agents are the leads' level; provider-owned subagents
   // are the supervisor's own session tasks and read as the peer crowd below them.
   const { leadRoots, peerRoots } = useMemo(() => {
@@ -226,68 +330,166 @@ export function SlpHierarchyModal({
     () => peerRoots.reduce((sum, node) => sum + countSubtree(node), 0),
     [peerRoots],
   );
+  const counts = useMemo(() => {
+    const next = { running: 0, waiting: 0, needsInput: 0, failed: 0, done: 0 };
+    for (const row of summary.subagents) {
+      const bucket = buildSubagentRowPresentationData(row).statusBucket;
+      if (bucket === "running") next.running += 1;
+      else if (bucket === "waiting") next.waiting += 1;
+      else if (bucket === "needs_input") next.needsInput += 1;
+      else if (bucket === "failed") next.failed += 1;
+      else next.done += 1;
+    }
+    return next;
+  }, [summary.subagents]);
+
+  const flatRows = useMemo(() => {
+    const rows: SlpFlatRow[] = [];
+    if (supervisor) rows.push({ kind: "supervisor", key: "supervisor" });
+    if (leadRoots.length > 0) {
+      rows.push({
+        kind: "header",
+        key: "header-leads",
+        label: "LEADS",
+        count: leadRoots.length,
+      });
+      flattenTree(leadRoots, 0, rows, new Set());
+    }
+    if (peerRoots.length > 0) {
+      rows.push({
+        kind: "header",
+        key: "header-peers",
+        label: "SESSION TASKS",
+        count: peerCount,
+      });
+      flattenTree(peerRoots, 0, rows, new Set());
+    }
+    return rows;
+  }, [leadRoots, peerCount, peerRoots, supervisor]);
+
+  const countsText = useMemo(() => {
+    const parts: string[] = [];
+    if (counts.running > 0) parts.push(`${counts.running} running`);
+    if (counts.waiting > 0) parts.push(`${counts.waiting} waiting`);
+    if (counts.needsInput > 0) parts.push(`${counts.needsInput} input`);
+    if (counts.failed > 0) parts.push(`${counts.failed} failed`);
+    if (parts.length === 0 && counts.done > 0) parts.push(`${counts.done} done`);
+    return parts.join(" · ");
+  }, [counts]);
+
+  const openTarget = useCallback(
+    (target: OpenTarget) => {
+      const resolvedWorkspaceKey =
+        workspace.workspaceKey || `${workspace.serverId}:${workspace.workspaceId}`;
+      useWorkspaceLayoutStore.getState().openTab({
+        workspaceKey: resolvedWorkspaceKey,
+        target,
+        intent: "reveal",
+        pin: true,
+      });
+      navigateToWorkspace({
+        serverId: workspace.serverId,
+        workspaceId: workspace.workspaceId,
+        target,
+        pin: true,
+      });
+      onClose();
+    },
+    [onClose, workspace.serverId, workspace.workspaceId, workspace.workspaceKey],
+  );
+
+  const handleOpenRow = useCallback(
+    (row: SubagentRow) => {
+      if (row.kind === "paseo") {
+        openTarget({ kind: "agent", agentId: row.id });
+        return;
+      }
+      openTarget({
+        kind: "provider_subagent",
+        parentAgentId: row.parentAgentId,
+        subagentId: row.id,
+      });
+    },
+    [openTarget],
+  );
+
+  const handleOpenSupervisor = useCallback(() => {
+    if (!supervisor || supervisor.isDraftOrDefault) return;
+    openTarget({ kind: "agent", agentId: supervisor.id });
+  }, [openTarget, supervisor]);
+
+  const keyExtractor = useCallback((item: SlpFlatRow) => item.key, []);
+  const emptyComponent = useMemo(
+    () => <Text style={styles.emptyText}>No agents in this workspace yet.</Text>,
+    [],
+  );
+
+  const renderItem = useCallback(
+    ({ item }: { item: SlpFlatRow }) => {
+      if (item.kind === "supervisor") {
+        return supervisor ? (
+          <SlpSupervisorCard
+            supervisor={supervisor}
+            workspace={workspace}
+            codingAgent={supervisorCodingAgent}
+            onPress={handleOpenSupervisor}
+          />
+        ) : null;
+      }
+      if (item.kind === "header") {
+        return <LevelHeader label={item.label} count={item.count} />;
+      }
+      return (
+        <SlpNodeCard
+          node={item.node}
+          depth={item.depth}
+          workspace={workspace}
+          branchByWorkspace={branchByWorkspace}
+          resolveCodingAgent={resolveCodingAgent}
+          onOpen={handleOpenRow}
+        />
+      );
+    },
+    [
+      branchByWorkspace,
+      handleOpenRow,
+      handleOpenSupervisor,
+      resolveCodingAgent,
+      supervisor,
+      supervisorCodingAgent,
+      workspace,
+    ],
+  );
 
   return (
     <Modal visible={visible} animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
         <View style={styles.header}>
-          <Text style={styles.headerTitle} numberOfLines={1}>
-            SLP hierarchy
-          </Text>
+          <View style={styles.headerLeft}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              SLP hierarchy
+            </Text>
+            {countsText ? (
+              <Text style={styles.headerCounts} numberOfLines={1}>
+                {countsText}
+              </Text>
+            ) : null}
+          </View>
           <PressHighlight onPress={onClose} hitSlop={8} style={styles.closeButton}>
             <X size={18} color="#94a3b8" />
           </PressHighlight>
         </View>
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator>
-          {supervisor ? (
-            <View style={[styles.card, styles.supervisorCard, { borderLeftColor: "#a78bfa" }]}>
-              <View style={styles.cardMainRow}>
-                <StatusDot bucket={supervisor.statusBucket ?? "done"} />
-                <View style={[styles.seatPill, styles.supervisorPill]}>
-                  <Text style={[styles.seatText, { color: "#a78bfa" }]}>Supervisor</Text>
-                </View>
-                <Text style={styles.cardTitle} numberOfLines={2}>
-                  {supervisor.title?.trim() || workspace.name}
-                </Text>
-              </View>
-              <SlpMetaChips
-                model={supervisor.modelShort}
-                codingAgent={supervisorCodingAgent}
-                branch={workspace.currentBranch ?? null}
-              />
-            </View>
-          ) : null}
-          {leadRoots.length > 0 ? <LevelHeader label="LEADS" count={leadRoots.length} /> : null}
-          {leadRoots.map((node) => (
-            <SlpNodeCard
-              key={`${node.row.kind}_${node.row.id}`}
-              node={node}
-              depth={0}
-              workspace={workspace}
-              resolveCodingAgent={resolveCodingAgent}
-            />
-          ))}
-          {peerRoots.length > 0 ? <LevelHeader label="PEERS" count={peerCount} /> : null}
-          {peerRoots.map((node) => (
-            <SlpNodeCard
-              key={`${node.row.kind}_${node.row.id}`}
-              node={node}
-              depth={0}
-              workspace={workspace}
-              resolveCodingAgent={resolveCodingAgent}
-            />
-          ))}
-          {forest.length === 0 && !supervisor ? (
-            <Text style={styles.emptyText}>No agents in this workspace yet.</Text>
-          ) : null}
-        </ScrollView>
+        <FlatList
+          data={flatRows}
+          keyExtractor={keyExtractor}
+          renderItem={renderItem}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator
+          ListEmptyComponent={emptyComponent}
+        />
       </View>
     </Modal>
   );
-}
-
-function countSubtree(node: SubagentTreeNode): number {
-  return 1 + node.children.reduce((sum, child) => sum + countSubtree(child), 0);
 }
 
 const styles = StyleSheet.create((theme) => ({
@@ -305,11 +507,23 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.border,
   },
+  headerLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 10,
+  },
   headerTitle: {
     fontSize: 16,
     fontWeight: "600",
     color: theme.colors.foreground,
-    flex: 1,
+  },
+  headerCounts: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontFamily: theme.fontFamily.mono,
+    color: theme.colors.foregroundMuted,
   },
   closeButton: {
     padding: 6,
@@ -361,6 +575,14 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foreground,
     fontFamily: theme.fontFamily.ui,
   },
+  cardStatusText: {
+    fontSize: 10,
+    lineHeight: 13,
+    fontFamily: theme.fontFamily.ui,
+    fontWeight: "600",
+    color: theme.colors.foregroundMuted,
+    flexShrink: 0,
+  },
   metaRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -378,14 +600,6 @@ const styles = StyleSheet.create((theme) => ({
     lineHeight: 14,
     fontFamily: theme.fontFamily.mono,
     color: theme.colors.foregroundMuted,
-  },
-  childrenIndent: {
-    marginLeft: 14,
-    paddingLeft: 10,
-    borderLeftWidth: 1,
-    borderLeftColor: theme.colors.border,
-    gap: 8,
-    marginTop: 8,
   },
   levelHeader: {
     flexDirection: "row",

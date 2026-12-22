@@ -130,6 +130,11 @@ export interface AgentSubscriptionsDependencies extends SubscriptionObservation 
   store: AgentSubscriptionStore;
   messages(): SubscriptionMessages;
   callerIsActive(agentId: string): Promise<boolean>;
+  /**
+   * SLP leads should wake on a single child's finish without waiting for the quiet window;
+   * other subscribers keep the default coalescing behavior.
+   */
+  shouldWakeImmediately?: (agentId: string) => boolean;
   serverId: string;
   logger: Logger;
   paseoHome?: string;
@@ -559,6 +564,11 @@ export function createAgentSubscriptions(deps: AgentSubscriptionsDependencies): 
         },
         activeTurnBehavior: "steer",
         unarchive: false,
+        // A single awaited child wakes an idle SLP parent immediately; parallel children still
+        // coalesce inside the delivery quiet window.
+        immediateWhenIdle:
+          deps.shouldWakeImmediately?.(input.subscriberAgentId) === true &&
+          awaitedCount(input.subscriberAgentId) <= 1,
       });
       const acknowledged = receipt.dispatched.catch((error) => {
         if (!(error instanceof DOMException) || error.name !== "AbortError") throw error;

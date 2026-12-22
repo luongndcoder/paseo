@@ -95,6 +95,78 @@ test("a queued child report and completion reach the recipient in one prompt aft
   ]);
 });
 
+test("an immediate single finish notice wakes an idle recipient without waiting for the quiet window", async () => {
+  const clock = createClock();
+  const sent: Array<{ recipientId: string; prompt: AgentPromptInput }> = [];
+  const delivery = createAgentMessageDelivery({
+    store: createMemoryAgentMessageQueueStore(),
+    schedule: clock.schedule,
+    dispatch: async (batch) => {
+      sent.push(batch);
+      return "steered";
+    },
+    onError: (error) => {
+      throw error;
+    },
+  });
+  const receipt = await delivery.enqueue({
+    recipientId: "parent",
+    messageId: "finish-only",
+    text: "Worker finished",
+    source: { kind: "agent-notification", agentId: "worker", event: "finished" },
+    activeTurnBehavior: "steer",
+    immediateWhenIdle: true,
+  });
+  await receipt.dispatched;
+  await delivery.close();
+  expect(
+    sent.map((batch) => ({
+      recipientId: batch.recipientId,
+      messages: parseAgentMessages(String(batch.prompt)).map((message) => message.id),
+    })),
+  ).toEqual([{ recipientId: "parent", messages: ["finish-only"] }]);
+});
+
+test("immediateWhenIdle still batches when another message is already queued", async () => {
+  const clock = createClock();
+  const sent: Array<{ recipientId: string; prompt: AgentPromptInput }> = [];
+  const delivery = createAgentMessageDelivery({
+    store: createMemoryAgentMessageQueueStore(),
+    schedule: clock.schedule,
+    dispatch: async (batch) => {
+      sent.push(batch);
+      return "steered";
+    },
+    onError: (error) => {
+      throw error;
+    },
+  });
+  const report = await delivery.enqueue({
+    recipientId: "parent",
+    messageId: "report",
+    text: "Results ready",
+    source: { kind: "agent-message", agentId: "worker" },
+  });
+  const finish = await delivery.enqueue({
+    recipientId: "parent",
+    messageId: "finish",
+    text: "Worker finished",
+    source: { kind: "agent-notification", agentId: "worker", event: "finished" },
+    activeTurnBehavior: "steer",
+    immediateWhenIdle: true,
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(sent).toEqual([]);
+  clock.advance(2000);
+  await Promise.all([report.dispatched, finish.dispatched]);
+  await delivery.close();
+  expect(sent).toHaveLength(1);
+  expect(parseAgentMessages(String(sent[0]?.prompt)).map((message) => message.id)).toEqual([
+    "report",
+    "finish",
+  ]);
+});
+
 test("recipient timers are independent, later messages form another batch, and a closed queue refuses more", async () => {
   const clock = createClock();
   const sent: string[] = [];

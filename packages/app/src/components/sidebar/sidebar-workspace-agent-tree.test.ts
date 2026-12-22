@@ -8,6 +8,7 @@ import {
   isRowActive,
   partitionSubagentForest,
   resolveCodingAgentInfo,
+  resolveRowBranch,
 } from "./sidebar-workspace-agent-tree";
 
 function paseoRow(overrides: Partial<Extract<SubagentRow, { kind: "paseo" }>> = {}) {
@@ -313,5 +314,37 @@ describe("resolveCodingAgentInfo", () => {
     ]);
     expect(info?.id).toBe("exotic-runtime");
     expect(info?.Icon).toBeUndefined();
+  });
+});
+
+describe("resolveRowBranch", () => {
+  it("prefers the row's own workspace branch and falls back to the host workspace branch", () => {
+    const row = paseoRow({ workspaceId: "ws-child" });
+    const branches = new Map([["ws-child", "slp/child"]]);
+    expect(resolveRowBranch(row, { currentBranch: "main" }, branches)).toBe("slp/child");
+    expect(
+      resolveRowBranch(paseoRow({ workspaceId: "ws-other" }), { currentBranch: "main" }, branches),
+    ).toBe("main");
+  });
+
+  it("has no branch for provider-owned rows", () => {
+    expect(
+      resolveRowBranch(
+        {
+          kind: "provider",
+          id: "task-1",
+          parentAgentId: "agent-1",
+          provider: "claude",
+          title: "Explore",
+          description: null,
+          subtitle: null,
+          status: "running",
+          requiresAttention: false,
+          createdAt: new Date(0),
+        },
+        { currentBranch: "main" },
+        new Map(),
+      ),
+    ).toBeNull();
   });
 });

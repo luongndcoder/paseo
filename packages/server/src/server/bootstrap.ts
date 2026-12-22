@@ -1890,6 +1890,8 @@ async function assemblePaseoDaemon({
       const record = await agentStorage.get(agentId);
       return record ? !record.archivedAt : Boolean(agentManager.getAgent(agentId));
     },
+    shouldWakeImmediately: (agentId) =>
+      agentManager.getAgent(agentId)?.provider.startsWith("slp-") === true,
     ...createSubscriptionObservation({
       agentManager,
       agentStorage,

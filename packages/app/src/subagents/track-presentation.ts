@@ -40,7 +40,11 @@ export interface SubagentRowPresentationData {
   statusBucket: SidebarStateBucket | null;
 }
 
+const presentationCache = new WeakMap<SubagentRow, SubagentRowPresentationData>();
+
 export function buildSubagentRowPresentationData(row: SubagentRow): SubagentRowPresentationData {
+  const cached = presentationCache.get(row);
+  if (cached) return cached;
   // The task distinguishes siblings in a fan-out, so it names the row when present. Providers
   // own the compact secondary context because model, effort, and usage semantics differ.
   const description = resolveRowLabel(row.description);
@@ -49,7 +53,7 @@ export function buildSubagentRowPresentationData(row: SubagentRow): SubagentRowP
   const providerSubtitle = row.kind === "provider" ? resolveRowLabel(row.subtitle) : null;
   const subtitle = providerSubtitle ?? (description ? title : null);
   const status = presentationStatus(row);
-  return {
+  const presentation: SubagentRowPresentationData = {
     key: `${row.kind}_subagent_${row.id}`,
     kind: "agent",
     label: label ?? "",
@@ -62,6 +66,8 @@ export function buildSubagentRowPresentationData(row: SubagentRow): SubagentRowP
         : undefined,
     ),
   };
+  presentationCache.set(row, presentation);
+  return presentation;
 }
 
 type ActiveStatusBucket = Exclude<SidebarStateBucket, "done">;
