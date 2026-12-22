@@ -78,6 +78,7 @@ import {
   clearFileFilter,
   FileFilterField,
   FileFilterResults,
+  resolveLocalFileFilterMatches,
   useFileFilterQuery,
   useRefreshFileFilterResults,
   type FileFilterMatch,
@@ -537,6 +538,17 @@ export function FileExplorerPane({
   const explorerDerived = useMemo(() => deriveExplorerFields(explorerState), [explorerState]);
   const { directories, pendingRequest, isExplorerLoading, error, selectedEntryPath } =
     explorerDerived;
+  const localFilterMatches = useMemo(
+    () =>
+      resolveLocalFileFilterMatches({
+        query: filterQuery,
+        entries: Array.from(directories.values()).flatMap((dir) =>
+          dir.entries.map((entry) => ({ path: entry.path, kind: entry.kind })),
+        ),
+        showHiddenFiles,
+      }),
+    [directories, filterQuery, showHiddenFiles],
+  );
 
   const isDirectoryLoading = useCallback(
     (path: string) => isPendingListForPath({ isExplorerLoading, pendingRequest, path }),
@@ -1154,6 +1166,7 @@ export function FileExplorerPane({
         workspace={workspace}
         workspaceRoot={normalizedWorkspaceRoot}
         filterQuery={filterQuery}
+        localFilterMatches={localFilterMatches}
         renderMatch={renderMatch}
         showInitialLoading={showInitialLoading}
         showBackFromError={showBackFromError}
@@ -1235,6 +1248,7 @@ interface FileExplorerPaneContentProps {
   workspaceRoot: string;
   /** While this is not empty, matches show in place of the tree. */
   filterQuery: string;
+  localFilterMatches: readonly FileFilterMatch[];
   renderMatch: (match: FileFilterMatch, index: number) => ReactElement;
   showInitialLoading: boolean;
   showBackFromError: boolean;
@@ -1264,6 +1278,7 @@ function FileExplorerPaneContent(props: FileExplorerPaneContentProps) {
     workspace,
     workspaceRoot,
     filterQuery,
+    localFilterMatches,
     renderMatch,
     showInitialLoading,
     showBackFromError,
@@ -1435,6 +1450,7 @@ function FileExplorerPaneContent(props: FileExplorerPaneContentProps) {
           showHiddenFiles={showHiddenFiles}
           isCompact={isCompact}
           renderMatch={renderMatch}
+          localMatches={localFilterMatches}
         />
       ) : (
         <ContextMenu>

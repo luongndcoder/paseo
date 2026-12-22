@@ -44,6 +44,9 @@ export function WorkspaceActions({ serverId, workspaceId, cwd }: WorkspaceAction
     },
     [],
   );
+  const handleCloseConflictResolver = useCallback(() => {
+    setConflictModalState((prev) => ({ ...prev, open: false }));
+  }, []);
 
   return (
     <View style={styles.container}>
@@ -60,7 +63,7 @@ export function WorkspaceActions({ serverId, workspaceId, cwd }: WorkspaceAction
       {conflictModalState.open ? (
         <MergeConflictResolverModal
           visible={conflictModalState.open}
-          onClose={() => setConflictModalState((prev) => ({ ...prev, open: false }))}
+          onClose={handleCloseConflictResolver}
           serverId={serverId}
           cwd={cwd}
           conflictFiles={conflictModalState.conflictFiles}

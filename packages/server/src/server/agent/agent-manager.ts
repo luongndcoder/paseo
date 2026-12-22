@@ -6038,6 +6038,7 @@ export class AgentManager {
     }
   }
 
+  // oxlint-disable-next-line complexity -- turn start coordinates cancellation, rewind, and stale recovery
   private async startPendingForegroundTurn(params: {
     agent: ActiveManagedAgent;
     agentId: string;

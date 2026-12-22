@@ -1,18 +1,16 @@
 import { Portal } from "@gorhom/portal";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  FileWarning,
-  GitMerge,
-  Play,
-  RefreshCw,
-  RotateCcw,
-  Square,
-  X,
-} from "lucide-react-native";
+import AlertTriangle from "lucide-react-native/icons/triangle-alert";
+import ArrowLeft from "lucide-react-native/icons/arrow-left";
+import ArrowRight from "lucide-react-native/icons/arrow-right";
+import Check from "lucide-react-native/icons/check";
+import FileWarning from "lucide-react-native/icons/file-exclamation-point";
+import GitMerge from "lucide-react-native/icons/git-merge";
+import Play from "lucide-react-native/icons/play";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import RotateCcw from "lucide-react-native/icons/rotate-ccw";
+import Square from "lucide-react-native/icons/square";
+import X from "lucide-react-native/icons/x";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";

@@ -17,6 +17,8 @@ import type {
 } from "../../../speech-provider.js";
 import { loadSherpaOnnxNode } from "./sherpa-onnx-node-loader.js";
 
+/* oxlint-disable max-depth -- VietNote repeat-collapse streaming heuristic */
+
 export interface SherpaOnlineVietNoteSttConfig {
   modelDir?: string;
   encoderPath?: string;

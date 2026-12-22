@@ -34,7 +34,7 @@ describe("Unistyles web component props", () => {
           import React from 'react';
           import { renderToStaticMarkup } from 'react-dom/server';
           import { StyleSheet, UnistylesRuntime, withUnistyles } from 'react-native-unistyles';
-          import { Server } from 'lucide-react-native';
+          import Server from "lucide-react-native/icons/server";
           StyleSheet.configure({
             themes: { light: { color: 'red' }, dark: { color: 'blue' } },
             settings: { initialTheme: 'light' },

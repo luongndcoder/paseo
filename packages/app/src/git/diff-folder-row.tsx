@@ -7,7 +7,7 @@ import {
   type PressableStateCallbackType,
 } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { Folder } from "lucide-react-native";
+import Folder from "lucide-react-native/icons/folder";
 import { DiffStat } from "@/components/diff-stat";
 import {
   TreeChevron,

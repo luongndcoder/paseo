@@ -1,4 +1,7 @@
-import { AlertCircle, CheckCircle2, GitFork, X } from "lucide-react-native";
+import AlertCircle from "lucide-react-native/icons/circle-alert";
+import CheckCircle2 from "lucide-react-native/icons/circle-check";
+import GitFork from "lucide-react-native/icons/git-fork";
+import X from "lucide-react-native/icons/x";
 import { memo, useCallback, useMemo } from "react";
 import { Modal, ScrollView, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";

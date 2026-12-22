@@ -20,7 +20,7 @@ export function FileFilterField({ workspace }: { workspace: WorkspaceRef }): Rea
       clearOnEscape
       value={query}
       onChangeText={handleChange}
-      placeholder={t("workspace.fileExplorer.filter.placeholder")}
+      placeholder="Tìm file theo tên..."
       clearAccessibilityLabel={t("workspace.fileExplorer.filter.clear")}
       testID="files-filter-input"
       clearTestID="files-filter-clear"

@@ -67,6 +67,7 @@ export function useAggregatedAgents(options?: {
   // and order, so callers using reference equality skip re-renders entirely.
   const prevSortedRef = useRef<AggregatedAgent[]>([]);
 
+  // oxlint-disable-next-line complexity -- aggregates agents across every host and workspace
   const result = useMemo(() => {
     // runtimeVersion is referenced so the memo recomputes when runtime state changes.
     void runtimeVersion;

@@ -2,7 +2,10 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import * as Clipboard from "expo-clipboard";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { Copy, FolderOpen, GitCommitHorizontal, History } from "lucide-react-native";
+import Copy from "lucide-react-native/icons/copy";
+import FolderOpen from "lucide-react-native/icons/folder-open";
+import GitCommitHorizontal from "lucide-react-native/icons/git-commit-horizontal";
+import History from "lucide-react-native/icons/rotate-ccw-clock";
 import {
   ToolbarButton,
   ToolbarControls,

@@ -50,7 +50,7 @@ import {
   resolveBuiltinProviderIcon,
   useWorkspaceAgentSidebarSummary,
 } from "@/components/sidebar/sidebar-workspace-agent-tree";
-import { GitFork } from "lucide-react-native";
+import GitFork from "lucide-react-native/icons/git-fork";
 
 const HOVER_CARD_WIDTH = 260;
 

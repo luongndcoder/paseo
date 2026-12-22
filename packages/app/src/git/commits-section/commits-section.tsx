@@ -139,7 +139,12 @@ export function CommitsSection({
   }, []);
 
   const handleWebMouseDown = useCallback(
-    (event: any) => {
+    (event: {
+      preventDefault?: () => void;
+      stopPropagation?: () => void;
+      clientY?: number;
+      nativeEvent?: { clientY?: number };
+    }) => {
       if (Platform.OS !== "web") return;
       event?.preventDefault?.();
       event?.stopPropagation?.();
@@ -297,6 +302,7 @@ const styles = StyleSheet.create((theme) => ({
     height: 8,
     alignItems: "center",
     justifyContent: "center",
+    // oxlint-disable-next-line typescript/no-explicit-any -- RN web cursor style
     ...(Platform.OS === "web" ? ({ cursor: "ns-resize" } as any) : null),
   },
   resizeHandleActive: {

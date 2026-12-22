@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { View, type LayoutChangeEvent, type ViewStyle } from "react-native";
-import { Code, Workflow } from "lucide-react-native";
+import Code from "lucide-react-native/icons/code";
+import Workflow from "lucide-react-native/icons/workflow";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
 import { HighlightedCodeBlock } from "@/components/highlighted-code-block";

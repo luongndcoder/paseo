@@ -31,6 +31,7 @@ export function FileFilterResults({
   showHiddenFiles,
   isCompact,
   renderMatch,
+  localMatches,
 }: {
   serverId: string;
   workspaceRoot: string;
@@ -38,6 +39,7 @@ export function FileFilterResults({
   showHiddenFiles: boolean;
   isCompact: boolean;
   renderMatch: (match: FileFilterMatch, index: number) => ReactElement;
+  localMatches?: readonly FileFilterMatch[];
 }): ReactElement {
   const { t } = useTranslation();
   const client = useHostRuntimeClient(serverId);
@@ -73,6 +75,7 @@ export function FileFilterResults({
       (!canFetch && isHostUnavailable ? t("workspace.terminal.hostDisconnected") : null),
     isFetching: search.isFetching,
     showHiddenFiles,
+    localMatches,
   });
 
   const listRef = useRef<FlatList<FileFilterMatch>>(null);

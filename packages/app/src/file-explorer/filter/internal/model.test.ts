@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { resolveFileFilterView, type FileFilterResponse } from "./model";
+import {
+  resolveFileFilterView,
+  resolveLocalFileFilterMatches,
+  type FileFilterResponse,
+} from "./model";
 
 const RESPONSE: FileFilterResponse = {
   query: "re",
@@ -88,6 +92,57 @@ describe("resolveFileFilterView", () => {
     expect(resolve({ response: undefined, error: "Host disconnected" })).toEqual({
       status: "error",
       message: "Host disconnected",
+    });
+  });
+});
+
+describe("resolveLocalFileFilterMatches", () => {
+  const entries = [
+    { path: "src/app.ts", kind: "file" as const },
+    { path: "src/components/AppHeader.tsx", kind: "file" as const },
+    { path: "src/utils", kind: "directory" as const },
+    { path: ".git/config", kind: "file" as const },
+  ];
+
+  it("matches the loaded tree by name and ranks prefix matches first", () => {
+    expect(
+      resolveLocalFileFilterMatches({ query: "app", entries, showHiddenFiles: true }),
+    ).toMatchObject([
+      { path: "src/app.ts", kind: "file", name: "app.ts", directory: "src" },
+      { path: "src/components/AppHeader.tsx", kind: "file", name: "AppHeader.tsx" },
+    ]);
+    expect(
+      resolveLocalFileFilterMatches({ query: "utils", entries, showHiddenFiles: true }),
+    ).toMatchObject([{ path: "src/utils", kind: "directory", name: "utils", directory: "src" }]);
+  });
+
+  it("respects hidden files and returns nothing for a blank query", () => {
+    expect(
+      resolveLocalFileFilterMatches({ query: "config", entries, showHiddenFiles: false }),
+    ).toEqual([]);
+    expect(resolveLocalFileFilterMatches({ query: "  ", entries, showHiddenFiles: true })).toEqual(
+      [],
+    );
+  });
+
+  it("shows local matches before the host answer arrives", () => {
+    const local = resolveLocalFileFilterMatches({
+      query: "app",
+      entries,
+      showHiddenFiles: true,
+    });
+    expect(
+      resolveFileFilterView({
+        query: "app",
+        response: undefined,
+        error: null,
+        isFetching: true,
+        showHiddenFiles: true,
+        localMatches: local,
+      }),
+    ).toMatchObject({
+      status: "results",
+      matches: [{ path: "src/app.ts" }, { path: "src/components/AppHeader.tsx" }],
     });
   });
 });

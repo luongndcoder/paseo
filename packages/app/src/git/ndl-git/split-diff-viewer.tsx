@@ -1,5 +1,9 @@
 import type { ParsedDiffFile } from "@getpaseo/protocol/messages";
-import { Columns2, Lock, Plus, RotateCcw, Rows2 } from "lucide-react-native";
+import Columns2 from "lucide-react-native/icons/columns-2";
+import Lock from "lucide-react-native/icons/lock";
+import Plus from "lucide-react-native/icons/plus";
+import RotateCcw from "lucide-react-native/icons/rotate-ccw";
+import Rows2 from "lucide-react-native/icons/rows-2";
 import { useMemo } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { StyleSheet, UnistylesRuntime } from "react-native-unistyles";

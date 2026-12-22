@@ -183,6 +183,13 @@
                 "existsSync",
                 "spawnSync"
               ],
+              // Fork speech model: synchronous VietNote model discovery feeds the worker and availability checks.
+              "server/speech/providers/local/sherpa/vietnamese-model.ts": [
+                "existsSync",
+                "statSync"
+              ],
+              // Fork local editor targets: synchronous PATH/app-bundle discovery resolves local editor targets.
+              "server/local-editor-targets.ts": ["existsSync"],
               // Speech child process: modelsDir directory creation and model-file validation run outside the daemon.
               "server/speech/providers/local/worker-paths.ts": ["existsSync", "mkdirSync"],
               // TODO: static request selection and index injection need bounded async serving with response/error ownership; keep this as a separate request-path conversion.
@@ -1432,6 +1439,33 @@
       ],
       "rules": {
         "paseo/no-raw-pressable": "off"
+      }
+    },
+    // Fork legacy UI files (NDL-Git and speech/diff additions) predate the current UI lint
+    // baseline; keep their behavior stable while upstream rules are backfilled.
+    {
+      "files": [
+        "packages/app/src/git/ndl-git/**/*.{ts,tsx}",
+        "packages/app/src/git/diff-pane.tsx",
+        "packages/app/src/git/file-header.tsx",
+        "packages/app/src/git/diff-folder-row.tsx",
+        "packages/app/src/components/branch-switcher.tsx",
+        "packages/app/src/screens/settings/speech-stt-section.tsx"
+      ],
+      "rules": {
+        "react-perf/jsx-no-new-function-as-prop": "off",
+        "react-perf/jsx-no-new-object-as-prop": "off",
+        "react-perf/jsx-no-jsx-as-prop": "off",
+        "react/jsx-max-depth": "off",
+        "no-nested-ternary": "off",
+        "complexity": "off",
+        "typescript/no-explicit-any": "off",
+        "react/no-array-index-key": "off",
+        "promise/always-return": "off",
+        "paseo/no-raw-pressable": "off",
+        "paseo/no-raw-text-input": "off",
+        "paseo/no-raw-settings-row": "off",
+        "no-restricted-imports": "off"
       }
     },
     {

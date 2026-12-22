@@ -6,7 +6,8 @@ import { useFileFilterStore } from "./internal/store";
 
 export { FileFilterField } from "./internal/field";
 export { FileFilterResults } from "./internal/results";
-export type { FileFilterMatch } from "./internal/model";
+export { resolveLocalFileFilterMatches } from "./internal/model";
+export type { FileFilterLocalEntry, FileFilterMatch } from "./internal/model";
 
 /** The query narrowing a workspace's Files list; empty while the tree shows. */
 export function useFileFilterQuery(workspace: WorkspaceRef): string {

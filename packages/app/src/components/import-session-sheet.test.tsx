@@ -1293,7 +1293,7 @@ describe("ImportSessionSheet", () => {
     const onImported = vi.fn();
     const entry = createProviderSessionEntry({ providerId: "pi", cwd: "c:/work/repo" });
     const client = createRecentSessionsClient(
-      async (options) => ({
+      async () => ({
         requestId: "recent-provider-sessions",
         entries: [entry],
       }),

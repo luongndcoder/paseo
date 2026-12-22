@@ -1,7 +1,11 @@
 import { Portal } from "@gorhom/portal";
 import type { CheckoutGitBlameLine } from "@getpaseo/protocol/messages";
 import * as Clipboard from "expo-clipboard";
-import { FileCode2, GitCommitHorizontal, History, RefreshCw, X } from "lucide-react-native";
+import FileCode2 from "lucide-react-native/icons/file-code-corner";
+import GitCommitHorizontal from "lucide-react-native/icons/git-commit-horizontal";
+import History from "lucide-react-native/icons/rotate-ccw-clock";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import X from "lucide-react-native/icons/x";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Pressable, ScrollView, Text, View } from "react-native";

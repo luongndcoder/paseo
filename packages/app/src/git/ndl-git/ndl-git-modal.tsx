@@ -12,48 +12,46 @@ import type {
 } from "@getpaseo/protocol/messages";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
-import {
-  AlertTriangle,
-  Archive,
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  Calendar,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  ChevronUp,
-  Columns2,
-  Copy,
-  Edit3,
-  ExternalLink,
-  FileCode2,
-  Folder,
-  FolderGit2,
-  FolderOpen,
-  GitBranch,
-  GitCommitHorizontal,
-  GitCompare,
-  GitFork,
-  GitMerge,
-  GitPullRequest,
-  History,
-  Layers,
-  Play,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  Scissors,
-  Search,
-  Square,
-  Star,
-  Tag,
-  Trash2,
-  Undo2,
-  User,
-  X,
-} from "lucide-react-native";
+import AlertTriangle from "lucide-react-native/icons/triangle-alert";
+import Archive from "lucide-react-native/icons/archive";
+import ArrowDown from "lucide-react-native/icons/arrow-down";
+import ArrowLeft from "lucide-react-native/icons/arrow-left";
+import ArrowRight from "lucide-react-native/icons/arrow-right";
+import ArrowUp from "lucide-react-native/icons/arrow-up";
+import Calendar from "lucide-react-native/icons/calendar";
+import Check from "lucide-react-native/icons/check";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import ChevronUp from "lucide-react-native/icons/chevron-up";
+import Columns2 from "lucide-react-native/icons/columns-2";
+import Copy from "lucide-react-native/icons/copy";
+import Edit3 from "lucide-react-native/icons/pen-line";
+import ExternalLink from "lucide-react-native/icons/external-link";
+import FileCode2 from "lucide-react-native/icons/file-code-corner";
+import Folder from "lucide-react-native/icons/folder";
+import FolderGit2 from "lucide-react-native/icons/folder-git-2";
+import FolderOpen from "lucide-react-native/icons/folder-open";
+import GitBranch from "lucide-react-native/icons/git-branch";
+import GitCommitHorizontal from "lucide-react-native/icons/git-commit-horizontal";
+import GitCompare from "lucide-react-native/icons/git-compare";
+import GitFork from "lucide-react-native/icons/git-fork";
+import GitMerge from "lucide-react-native/icons/git-merge";
+import GitPullRequest from "lucide-react-native/icons/git-pull-request";
+import History from "lucide-react-native/icons/rotate-ccw-clock";
+import Layers from "lucide-react-native/icons/layers";
+import Play from "lucide-react-native/icons/play";
+import Plus from "lucide-react-native/icons/plus";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import RotateCcw from "lucide-react-native/icons/rotate-ccw";
+import Scissors from "lucide-react-native/icons/scissors";
+import Search from "lucide-react-native/icons/search";
+import Square from "lucide-react-native/icons/square";
+import Star from "lucide-react-native/icons/star";
+import Tag from "lucide-react-native/icons/tag";
+import Trash2 from "lucide-react-native/icons/trash";
+import Undo2 from "lucide-react-native/icons/undo-2";
+import User from "lucide-react-native/icons/user";
+import X from "lucide-react-native/icons/x";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";

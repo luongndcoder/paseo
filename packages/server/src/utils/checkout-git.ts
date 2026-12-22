@@ -3693,6 +3693,7 @@ export async function listCheckoutCommits({
 
 const GRAPH_COMMIT_LOG_FORMAT = "%x1e%H%x00%h%x00%P%x00%D%x00%an%x00%ae%x00%aI%x00%s%x00%b%x00";
 
+// oxlint-disable-next-line complexity -- parses raw git log/numstat stream
 function parseGraphCommitRecords(stdout: string, unpushedShas: Set<string>): CheckoutCommit[] {
   const records = stdout.split(COMMIT_RECORD_SEPARATOR).filter((record) => record.length > 0);
   const commits: CheckoutCommit[] = [];
@@ -3821,6 +3822,7 @@ async function detectGitConflictState(cwd: string): Promise<CheckoutGitConflictS
   };
 }
 
+// oxlint-disable-next-line complexity -- collects every local, remote, tag, stash, and conflict ref
 async function listRefsAndBranches(cwd: string): Promise<{
   branches: CheckoutGitBranchNode[];
   remoteBranches: CheckoutGitRemoteBranchNode[];
@@ -4253,8 +4255,10 @@ async function executeSmartGitOperation({
       const didAutoStash = Boolean(afterStash && afterStash !== beforeStash);
 
       if (didAutoStash) {
+        // oxlint-disable-next-line max-depth -- auto-stash restore result branches
         try {
           await runGitCommand(gitArgs, { cwd, timeout: 120_000 });
+          // oxlint-disable-next-line max-depth -- auto-stash restore result branches
           try {
             await runGitCommand(["stash", "pop"], { cwd, timeout: 120_000 });
             return {
@@ -4263,6 +4267,7 @@ async function executeSmartGitOperation({
             };
           } catch {
             const popConflict = await detectGitConflictState(cwd);
+            // oxlint-disable-next-line max-depth -- auto-stash pop conflict report
             if (popConflict.conflictFiles.length > 0) {
               return {
                 success: true,
@@ -4276,6 +4281,7 @@ async function executeSmartGitOperation({
           }
         } catch (retryError) {
           const retryConflict = await detectGitConflictState(cwd);
+          // oxlint-disable-next-line max-depth -- retry conflict report
           if (retryConflict.conflictFiles.length > 0) {
             return {
               success: true,
@@ -4299,6 +4305,7 @@ async function executeSmartGitOperation({
   }
 }
 
+// oxlint-disable-next-line complexity -- dispatches the fork's NDL-Git actions
 export async function executeGitLogAction(
   cwd: string,
   gitAction: CheckoutGitLogAction,

@@ -1,16 +1,14 @@
 import equal from "fast-deep-equal";
-import {
-  AlertCircle,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  ClipboardCheck,
-  Compass,
-  Crown,
-  GitFork,
-  Hammer,
-  Network,
-} from "lucide-react-native";
+import AlertCircle from "lucide-react-native/icons/circle-alert";
+import CheckCircle2 from "lucide-react-native/icons/circle-check";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import ClipboardCheck from "lucide-react-native/icons/clipboard-check";
+import Compass from "lucide-react-native/icons/compass";
+import Crown from "lucide-react-native/icons/crown";
+import GitFork from "lucide-react-native/icons/git-fork";
+import Hammer from "lucide-react-native/icons/hammer";
+import Network from "lucide-react-native/icons/network";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { Text, View, type GestureResponderEvent } from "react-native";
 import { StyleSheet } from "react-native-unistyles";

@@ -184,6 +184,7 @@ function tailOfTranscript(text: string, maxChars: number): string {
   return `…${wordStart >= 0 ? tail.slice(wordStart + 1) : tail}`;
 }
 
+// oxlint-disable-next-line complexity -- overlay renders every dictation state in one layout
 export function DictationOverlay({
   volume,
   duration,
