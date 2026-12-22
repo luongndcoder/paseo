@@ -52,11 +52,10 @@ import Trash2 from "lucide-react-native/icons/trash";
 import Undo2 from "lucide-react-native/icons/undo-2";
 import User from "lucide-react-native/icons/user";
 import X from "lucide-react-native/icons/x";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import Svg, { Circle, Line, Path } from "react-native-svg";
-import { StyleSheet, UnistylesRuntime } from "react-native-unistyles";
+import { UnistylesRuntime } from "react-native-unistyles";
 
 import { isWeb } from "@/constants/platform";
 import { useToast } from "@/contexts/toast-context";
@@ -64,12 +63,17 @@ import { invalidateCheckoutGitQueriesForClient } from "@/git/query-keys";
 import type { ParsedDiffFile } from "@/git/use-diff-query";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import { confirmDialog, type ConfirmDialogInput } from "@/utils/confirm-dialog";
+import { useDebouncedSearchQuery } from "@/hooks/use-debounced-value";
 
+import { type CommitGraphRowLayout, computeCommitGraphLayout } from "./commit-graph-layout";
+import { CommitRowGraphSvg } from "./commit-graph-svg";
+import { ndlGitStyles as styles } from "./ndl-git-modal.styles";
 import {
-  type CommitGraphRowLayout,
-  computeCommitGraphLayout,
-  GRAPH_LANE_COLORS,
-} from "./commit-graph-layout";
+  formatNdlFullDate,
+  formatNdlTableDate,
+  groupBranchesByFolder,
+  groupChangedFilesByDirectory,
+} from "./ndl-git-model";
 import { MergeConflictResolverModal } from "./merge-conflict-resolver-modal";
 import { SplitDiffViewer } from "./split-diff-viewer";
 
@@ -84,216 +88,80 @@ export interface NdlGitModalProps {
   onOpenCommitTab?: (sha: string) => void;
 }
 
-const LANE_WIDTH = 14;
-const ROW_HEIGHT = 28;
-const NODE_RADIUS = 4;
-
-function laneCenterX(lane: number): number {
-  return 10 + lane * LANE_WIDTH;
-}
-
-function CommitRowGraphSvg({
+const NdlGitCommitRow = memo(function NdlGitCommitRow({
   row,
+  isSelected,
   surfaceColor,
+  onSelectCommit,
 }: {
   row: CommitGraphRowLayout;
+  isSelected: boolean;
   surfaceColor: string;
+  onSelectCommit: (sha: string) => void;
 }) {
-  const width = Math.max(24, (row.laneCount + 1) * LANE_WIDTH + 6);
-  const centerY = ROW_HEIGHT / 2;
-  const cx = laneCenterX(row.lane);
-  const nodeColor = GRAPH_LANE_COLORS[row.colorIndex % GRAPH_LANE_COLORS.length];
+  const { commit } = row;
+  const refs = commit.refs ?? [];
+  const handlePress = useCallback(() => onSelectCommit(commit.sha), [commit.sha, onSelectCommit]);
 
   return (
-    <View style={{ width, height: ROW_HEIGHT, flexShrink: 0 }}>
-      <Svg width={width} height={ROW_HEIGHT}>
-        {row.segments.map((seg, idx) => {
-          const x1 = laneCenterX(seg.fromLane);
-          const x2 = laneCenterX(seg.toLane);
-          const stroke = GRAPH_LANE_COLORS[seg.colorIndex % GRAPH_LANE_COLORS.length];
+    <Pressable
+      style={[styles.commitRow, isSelected && styles.commitRowSelected]}
+      onPress={handlePress}
+      testID={`ndl-git-commit-row-${commit.shortSha}`}
+    >
+      <CommitRowGraphSvg row={row} surfaceColor={surfaceColor} />
 
-          if (seg.span === "top-to-bottom") {
-            return (
-              <Line
-                key={`seg-${idx}`}
-                x1={x1}
-                y1={0}
-                x2={x2}
-                y2={ROW_HEIGHT}
-                stroke={stroke}
-                strokeWidth={1.75}
-              />
-            );
-          }
+      <View style={styles.commitRowSubjectCol}>
+        <Text
+          style={[styles.commitSubjectText, isSelected && styles.commitSubjectTextSelected]}
+          numberOfLines={1}
+        >
+          {commit.subject}
+        </Text>
 
-          if (seg.span === "top-to-center") {
-            if (x1 === x2) {
+        {refs.length > 0 ? (
+          <View style={styles.inlineRefBadgesGroup}>
+            {refs.slice(0, 2).map((refLabel) => {
+              const isHead = refLabel.includes("HEAD");
+              const isTag = refLabel.startsWith("tag:");
+              const cleanLabel = refLabel.replace(/^HEAD -> /, "").replace(/^tag: /, "");
+              const badgeColor = isHead ? "#f59e0b" : isTag ? "#f43f5e" : "#10b981";
               return (
-                <Line
-                  key={`seg-${idx}`}
-                  x1={x1}
-                  y1={0}
-                  x2={x2}
-                  y2={centerY}
-                  stroke={stroke}
-                  strokeWidth={1.75}
-                />
+                <View
+                  key={refLabel}
+                  style={[
+                    styles.ndlRefBadge,
+                    isHead && styles.ndlRefBadgeHead,
+                    isTag && styles.ndlRefBadgeTag,
+                  ]}
+                >
+                  <Tag size={9} color={badgeColor} />
+                  <Text style={styles.ndlRefBadgeText} numberOfLines={1}>
+                    {cleanLabel}
+                  </Text>
+                </View>
               );
-            }
-            const d = `M ${x1} 0 C ${x1} ${centerY * 0.65}, ${x2} ${centerY * 0.35}, ${x2} ${centerY}`;
-            return <Path key={`seg-${idx}`} d={d} stroke={stroke} strokeWidth={1.75} fill="none" />;
-          }
+            })}
+          </View>
+        ) : null}
+      </View>
 
-          if (x1 === x2) {
-            return (
-              <Line
-                key={`seg-${idx}`}
-                x1={x1}
-                y1={centerY}
-                x2={x2}
-                y2={ROW_HEIGHT}
-                stroke={stroke}
-                strokeWidth={1.75}
-              />
-            );
-          }
-          const midY = centerY + (ROW_HEIGHT - centerY) * 0.55;
-          const d = `M ${x1} ${centerY} C ${x1} ${midY}, ${x2} ${centerY + 3}, ${x2} ${ROW_HEIGHT}`;
-          return <Path key={`seg-${idx}`} d={d} stroke={stroke} strokeWidth={1.75} fill="none" />;
-        })}
+      <Text
+        style={[styles.commitAuthorCol, isSelected && styles.commitMetaSelected]}
+        numberOfLines={1}
+      >
+        {commit.authorName}
+      </Text>
 
-        <Circle
-          cx={cx}
-          cy={centerY}
-          r={row.isMerge ? NODE_RADIUS + 0.5 : NODE_RADIUS}
-          fill={row.commit.isOnRemote ? nodeColor : surfaceColor}
-          stroke={nodeColor}
-          strokeWidth={1.75}
-        />
-      </Svg>
-    </View>
+      <Text
+        style={[styles.commitDateCol, isSelected && styles.commitMetaSelected]}
+        numberOfLines={1}
+      >
+        {formatNdlTableDate(commit.authorDate)}
+      </Text>
+    </Pressable>
   );
-}
-
-/**
- * Formats commit timestamp in NDL-Git's compact tabular style: `8/10/26, 18:27`
- */
-function formatNdlTableDate(isoDate: string): string {
-  try {
-    const d = new Date(isoDate);
-    if (Number.isNaN(d.getTime())) return isoDate;
-    const day = d.getDate();
-    const month = d.getMonth() + 1;
-    const yearShort = String(d.getFullYear()).slice(-2);
-    const hours = String(d.getHours()).padStart(2, "0");
-    const mins = String(d.getMinutes()).padStart(2, "0");
-    return `${day}/${month}/${yearShort}, ${hours}:${mins}`;
-  } catch {
-    return isoDate;
-  }
-}
-
-function formatNdlFullDate(isoDate: string): string {
-  try {
-    const d = new Date(isoDate);
-    if (Number.isNaN(d.getTime())) return isoDate;
-    const day = d.getDate();
-    const month = d.getMonth() + 1;
-    const year = d.getFullYear();
-    const hours = String(d.getHours()).padStart(2, "0");
-    const mins = String(d.getMinutes()).padStart(2, "0");
-    return `on ${day}/${month}/${year} at ${hours}:${mins}`;
-  } catch {
-    return isoDate;
-  }
-}
-
-interface BranchFolderGroup<T> {
-  folderName: string | null;
-  items: { shortLabel: string; node: T }[];
-}
-
-/**
- * Groups branches by their first `/` folder segment (e.g. `feature/deal-sla` -> folder `feature`, leaf `deal-sla`).
- * For remote branches like `origin/feature/deal-sla`, strips `origin/` or groups under `origin/feature`.
- */
-function groupBranchesByFolder<T extends { name: string }>(
-  items: T[],
-  starredSet: Set<string>,
-  stripRemotePrefix = false,
-): {
-  rootItems: { shortLabel: string; node: T }[];
-  folders: BranchFolderGroup<T>[];
-} {
-  const rootItems: { shortLabel: string; node: T }[] = [];
-  const folderMap = new Map<string, { shortLabel: string; node: T }[]>();
-
-  const sorted = [...items].sort((a, b) => {
-    const aStar = starredSet.has(a.name) ? 0 : 1;
-    const bStar = starredSet.has(b.name) ? 0 : 1;
-    if (aStar !== bStar) return aStar - bStar;
-    return a.name.localeCompare(b.name);
-  });
-
-  for (const item of sorted) {
-    let displayPath = item.name;
-    let remoteName = "";
-    if (stripRemotePrefix) {
-      const firstSlash = item.name.indexOf("/");
-      if (firstSlash > 0) {
-        remoteName = item.name.slice(0, firstSlash);
-        displayPath = item.name.slice(firstSlash + 1);
-      }
-    }
-
-    const slashIdx = displayPath.indexOf("/");
-    if (slashIdx === -1) {
-      rootItems.push({
-        shortLabel: stripRemotePrefix && remoteName ? `${remoteName}/${displayPath}` : displayPath,
-        node: item,
-      });
-    } else {
-      const folderPrefix = displayPath.slice(0, slashIdx);
-      const folderKey =
-        stripRemotePrefix && remoteName ? `${remoteName}/${folderPrefix}` : folderPrefix;
-      const leafLabel = displayPath.slice(slashIdx + 1);
-      const list = folderMap.get(folderKey) ?? [];
-      list.push({ shortLabel: leafLabel, node: item });
-      folderMap.set(folderKey, list);
-    }
-  }
-
-  const folders: BranchFolderGroup<T>[] = Array.from(folderMap.entries()).map(
-    ([folderName, groupItems]) => ({
-      folderName,
-      items: groupItems,
-    }),
-  );
-
-  return { rootItems, folders };
-}
-
-interface ChangedFileDirectoryGroup {
-  dirPath: string;
-  files: CheckoutCommitFile[];
-}
-
-function groupChangedFilesByDirectory(files: CheckoutCommitFile[]): ChangedFileDirectoryGroup[] {
-  const map = new Map<string, CheckoutCommitFile[]>();
-  for (const file of files) {
-    const lastSlash = file.path.lastIndexOf("/");
-    const dir = lastSlash === -1 ? "." : file.path.slice(0, lastSlash);
-    const list = map.get(dir) ?? [];
-    list.push(file);
-    map.set(dir, list);
-  }
-  return Array.from(map.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([dirPath, groupFiles]) => ({
-      dirPath,
-      files: groupFiles,
-    }));
-}
+});
 
 export function NdlGitModal({
   visible: visibleProp,
@@ -433,6 +301,11 @@ export function NdlGitModal({
     }
   }, [initialCommitSha]);
 
+  // Debounce the text filters so typing does not spawn a git log request per keystroke.
+  const debouncedSearchQuery = useDebouncedSearchQuery(searchQuery.trim(), 250);
+  const debouncedAuthorFilter = useDebouncedSearchQuery(authorFilter.trim(), 250);
+  const debouncedFilePathFilter = useDebouncedSearchQuery(filePathFilter.trim(), 250);
+
   const fetchGraphData = useCallback(
     async (manualRefresh = false) => {
       if (!client || !cwd || !visible) return;
@@ -445,9 +318,9 @@ export function NdlGitModal({
         const response = await client.queryGitGraphLog(cwd, {
           allBranches: selectedRef ? false : allBranches,
           ref: selectedRef ?? undefined,
-          search: searchQuery.trim() || undefined,
-          author: authorFilter.trim() || undefined,
-          filePath: filePathFilter.trim() || undefined,
+          search: debouncedSearchQuery || undefined,
+          author: debouncedAuthorFilter || undefined,
+          filePath: debouncedFilePathFilter || undefined,
           limit: 250,
         });
         setCommits(response.commits ?? []);
@@ -489,11 +362,11 @@ export function NdlGitModal({
     },
     [
       allBranches,
-      authorFilter,
       client,
       cwd,
-      filePathFilter,
-      searchQuery,
+      debouncedAuthorFilter,
+      debouncedFilePathFilter,
+      debouncedSearchQuery,
       selectedRef,
       showModalFeedback,
       visible,
@@ -1021,6 +894,12 @@ export function NdlGitModal({
     () => activeChangedFiles.findIndex((f) => f.path === selectedFilePath),
     [activeChangedFiles, selectedFilePath],
   );
+
+  const handleSelectCommit = useCallback((sha: string) => {
+    setSelectedStashIndex(null);
+    setSelectedCompareRef(null);
+    setSelectedCommitSha(sha);
+  }, []);
 
   const handleFileRowPress = useCallback((path: string) => {
     const now = Date.now();
@@ -2379,85 +2258,18 @@ export function NdlGitModal({
               ) : (
                 <ScrollView style={styles.commitListScroll} showsVerticalScrollIndicator>
                   {graphLayout.rows.map((row) => {
-                    const { commit } = row;
                     const isSelected =
                       selectedStashIndex === null &&
                       selectedCompareRef === null &&
-                      commit.sha === selectedCommitSha;
-                    const refs = commit.refs ?? [];
-
+                      row.commit.sha === selectedCommitSha;
                     return (
-                      <Pressable
-                        key={commit.sha}
-                        style={[styles.commitRow, isSelected && styles.commitRowSelected]}
-                        onPress={() => {
-                          setSelectedStashIndex(null);
-                          setSelectedCompareRef(null);
-                          setSelectedCommitSha(commit.sha);
-                        }}
-                        testID={`ndl-git-commit-row-${commit.shortSha}`}
-                      >
-                        <CommitRowGraphSvg row={row} surfaceColor={theme.colors.surface0} />
-
-                        {/* Column 1: Commit Subject + Subtle Right-Aligned Ref Badge (exact NDL-Git layout!) */}
-                        <View style={styles.commitRowSubjectCol}>
-                          <Text
-                            style={[
-                              styles.commitSubjectText,
-                              isSelected && styles.commitSubjectTextSelected,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {commit.subject}
-                          </Text>
-
-                          {refs.length > 0 ? (
-                            <View style={styles.inlineRefBadgesGroup}>
-                              {refs.slice(0, 2).map((refLabel) => {
-                                const isHead = refLabel.includes("HEAD");
-                                const isTag = refLabel.startsWith("tag:");
-                                const cleanLabel = refLabel
-                                  .replace(/^HEAD -> /, "")
-                                  .replace(/^tag: /, "");
-                                return (
-                                  <View
-                                    key={refLabel}
-                                    style={[
-                                      styles.ndlRefBadge,
-                                      isHead && styles.ndlRefBadgeHead,
-                                      isTag && styles.ndlRefBadgeTag,
-                                    ]}
-                                  >
-                                    <Tag
-                                      size={9}
-                                      color={isHead ? "#f59e0b" : isTag ? "#f43f5e" : "#10b981"}
-                                    />
-                                    <Text style={styles.ndlRefBadgeText} numberOfLines={1}>
-                                      {cleanLabel}
-                                    </Text>
-                                  </View>
-                                );
-                              })}
-                            </View>
-                          ) : null}
-                        </View>
-
-                        {/* Column 2: Fixed-Width Author Column */}
-                        <Text
-                          style={[styles.commitAuthorCol, isSelected && styles.commitMetaSelected]}
-                          numberOfLines={1}
-                        >
-                          {commit.authorName}
-                        </Text>
-
-                        {/* Column 3: Fixed-Width Date/Time Column (`8/10/26, 18:27`) */}
-                        <Text
-                          style={[styles.commitDateCol, isSelected && styles.commitMetaSelected]}
-                          numberOfLines={1}
-                        >
-                          {formatNdlTableDate(commit.authorDate)}
-                        </Text>
-                      </Pressable>
+                      <NdlGitCommitRow
+                        key={row.commit.sha}
+                        row={row}
+                        isSelected={isSelected}
+                        surfaceColor={theme.colors.surface0}
+                        onSelectCommit={handleSelectCommit}
+                      />
                     );
                   })}
                 </ScrollView>
@@ -3016,1115 +2828,6 @@ export function NdlGitModal({
 
   return <Portal>{modalContent}</Portal>;
 }
-
-const styles = StyleSheet.create((theme) => ({
-  backdrop: {
-    position: isWeb ? ("fixed" as unknown as "absolute") : "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "rgba(0, 0, 0, 0.76)",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 12,
-    zIndex: 100000,
-  },
-  modalWindow: {
-    width: "100%",
-    maxWidth: 1600,
-    height: "95%",
-    backgroundColor: theme.colors.surface0,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    overflow: "hidden",
-    flexDirection: "column",
-  },
-  topHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 12,
-    height: 36,
-    backgroundColor: theme.colors.surface2,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  topHeaderLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    flex: 1,
-    minWidth: 0,
-  },
-  toolWindowTitle: {
-    fontSize: 13,
-    fontWeight: theme.fontWeight.semibold,
-    color: theme.colors.foreground,
-  },
-  toolWindowTabActive: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    height: 28,
-    borderRadius: 4,
-    backgroundColor: theme.colors.surface0,
-    borderBottomWidth: 2,
-    borderBottomColor: "#3b82f6",
-  },
-  toolWindowTabText: {
-    fontSize: 12,
-    fontWeight: theme.fontWeight.medium,
-    color: theme.colors.foreground,
-  },
-  currentBranchPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-    backgroundColor: "rgba(16, 185, 129, 0.14)",
-    borderWidth: 1,
-    borderColor: "rgba(16, 185, 129, 0.35)",
-  },
-  currentBranchPillText: {
-    fontSize: 11,
-    fontFamily: theme.fontFamily.mono,
-    color: "#10b981",
-  },
-  topHeaderActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  headerActionBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 4,
-    backgroundColor: theme.colors.surface1,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  headerConflictBtn: {
-    borderColor: "rgba(245, 158, 11, 0.55)",
-    backgroundColor: "rgba(245, 158, 11, 0.14)",
-  },
-  headerConflictBtnText: {
-    fontSize: 11,
-    color: "#f59e0b",
-    fontWeight: theme.fontWeight.semibold,
-  },
-  headerActionBtnText: {
-    fontSize: 11,
-    color: theme.colors.foreground,
-    fontWeight: theme.fontWeight.medium,
-  },
-  closeBtn: {
-    padding: 5,
-    borderRadius: 4,
-  },
-  btnPressed: {
-    opacity: 0.75,
-  },
-  btnDisabled: {
-    opacity: 0.4,
-  },
-  conflictBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    backgroundColor: "rgba(245, 158, 11, 0.12)",
-    borderBottomWidth: 1,
-    borderBottomColor: "rgba(245, 158, 11, 0.35)",
-    gap: 10,
-  },
-  conflictBannerLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    flex: 1,
-    minWidth: 0,
-  },
-  conflictBannerTitle: {
-    fontSize: 11,
-    fontWeight: theme.fontWeight.semibold,
-    color: "#f59e0b",
-  },
-  conflictBannerSub: {
-    fontSize: 11,
-    fontFamily: theme.fontFamily.mono,
-    color: theme.colors.foreground,
-    flex: 1,
-  },
-  conflictBannerActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  conflictBannerPrimaryBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 4,
-    backgroundColor: "#f59e0b",
-  },
-  conflictBannerPrimaryText: {
-    fontSize: 11,
-    fontWeight: theme.fontWeight.semibold,
-    color: "#0f172a",
-  },
-  conflictBannerContinueBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: "rgba(16, 185, 129, 0.45)",
-    backgroundColor: "rgba(16, 185, 129, 0.14)",
-  },
-  conflictBannerContinueText: {
-    fontSize: 11,
-    color: "#10b981",
-    fontWeight: theme.fontWeight.medium,
-  },
-  conflictBannerAbortBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: "rgba(244, 63, 94, 0.45)",
-    backgroundColor: "rgba(244, 63, 94, 0.14)",
-  },
-  conflictBannerAbortText: {
-    fontSize: 11,
-    color: "#f43f5e",
-    fontWeight: theme.fontWeight.medium,
-  },
-  threeColumnBody: {
-    flex: 1,
-    flexDirection: "row",
-    minHeight: 0,
-  },
-  leftColumn: {
-    width: 240,
-    borderRightWidth: 1,
-    borderRightColor: theme.colors.border,
-    backgroundColor: theme.colors.surface1,
-    flexDirection: "column",
-  },
-  refFilterBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 8,
-    height: 32,
-    backgroundColor: theme.colors.surface0,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  refFilterInput: {
-    flex: 1,
-    minWidth: 0,
-    width: 0,
-    fontSize: 12,
-    color: theme.colors.foreground,
-    paddingVertical: 0,
-    ...(isWeb ? ({ outlineStyle: "none" } as any) : null),
-  },
-  filterIconWrap: {
-    flexShrink: 0,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  refTreeScroll: {
-    flex: 1,
-    paddingVertical: 4,
-  },
-  refGroupHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    height: 24,
-    paddingHorizontal: 6,
-    marginTop: 2,
-  },
-  refGroupTitle: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: theme.fontWeight.medium,
-    color: theme.colors.foregroundMuted,
-  },
-  refGroupAddBtn: {
-    padding: 2,
-  },
-  branchFolderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    height: 24,
-    paddingLeft: 18,
-    paddingRight: 8,
-  },
-  branchFolderText: {
-    flex: 1,
-    fontSize: 12,
-    color: theme.colors.foregroundMuted,
-  },
-  refTreeItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    height: 24,
-    paddingLeft: 18,
-    paddingRight: 8,
-  },
-  refTreeItemIndented: {
-    paddingLeft: 34,
-  },
-  refTreeItemSelected: {
-    backgroundColor: theme.colorScheme === "dark" ? "#2d4f7c" : "rgba(59, 130, 246, 0.16)",
-  },
-  refTreeItemText: {
-    flex: 1,
-    fontSize: 12,
-    color: theme.colors.foreground,
-  },
-  refTreeItemCurrentText: {
-    color: "#10b981",
-    fontWeight: theme.fontWeight.semibold,
-  },
-  refTreeItemSelectedText: {
-    color: theme.colorScheme === "dark" ? "#ffffff" : theme.colors.foreground,
-  },
-  aheadBehindBadge: {
-    fontSize: 10,
-    fontFamily: theme.fontFamily.mono,
-    color: "#06b6d4",
-  },
-  leftFooterActionsDock: {
-    padding: 8,
-    backgroundColor: theme.colors.surface0,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.border,
-    gap: 6,
-  },
-  leftFooterDockTitle: {
-    fontSize: 11,
-    fontFamily: theme.fontFamily.mono,
-    color: theme.colors.foregroundMuted,
-  },
-  leftFooterPillsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 4,
-  },
-  miniActionPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 4,
-    backgroundColor: theme.colors.surface2,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  miniActionPillDanger: {
-    borderColor: "rgba(244, 63, 94, 0.45)",
-  },
-  miniActionPillText: {
-    fontSize: 11,
-    color: theme.colors.foreground,
-  },
-  centerColumn: {
-    flex: 1.55,
-    borderRightWidth: 1,
-    borderRightColor: theme.colors.border,
-    backgroundColor: theme.colors.surface0,
-    flexDirection: "column",
-    minWidth: 0,
-  },
-  ndlFilterBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 10,
-    height: 32,
-    backgroundColor: theme.colors.surface1,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  ndlSearchBox: {
-    flex: 1,
-    minWidth: 120,
-    maxWidth: 280,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 8,
-    height: 24,
-    borderRadius: 4,
-    backgroundColor: theme.colors.surface0,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  ndlSearchInput: {
-    flex: 1,
-    minWidth: 0,
-    width: 0,
-    fontSize: 12,
-    color: theme.colors.foreground,
-    paddingVertical: 0,
-    ...(isWeb ? ({ outlineStyle: "none" } as any) : null),
-  },
-  searchIconBadge: {
-    flexShrink: 0,
-    fontSize: 10,
-    fontFamily: theme.fontFamily.mono,
-    color: theme.colors.foregroundMuted,
-  },
-  filterDropdownPill: {
-    flexShrink: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 6,
-    height: 24,
-    borderRadius: 4,
-  },
-  filterDropdownLabel: {
-    fontSize: 12,
-    color: theme.colors.foregroundMuted,
-  },
-  filterDropdownValue: {
-    fontSize: 12,
-    color: theme.colors.foreground,
-    fontWeight: theme.fontWeight.medium,
-    maxWidth: 120,
-  },
-  authorInlineBox: {
-    flexShrink: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 8,
-    height: 24,
-    borderRadius: 4,
-    backgroundColor: theme.colors.surface0,
-    borderWidth: 1,
-    borderColor: "#06b6d4",
-    minWidth: 150,
-    maxWidth: 190,
-  },
-  authorInlineInput: {
-    flex: 1,
-    minWidth: 0,
-    width: 0,
-    fontSize: 12,
-    color: theme.colors.foreground,
-    paddingVertical: 0,
-    ...(isWeb ? ({ outlineStyle: "none" } as any) : null),
-  },
-  authorClearBtn: {
-    flexShrink: 0,
-    padding: 2,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  filterActivePathPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 6,
-    height: 22,
-    borderRadius: 4,
-    backgroundColor: "rgba(6, 182, 212, 0.14)",
-    borderWidth: 1,
-    borderColor: "rgba(6, 182, 212, 0.35)",
-  },
-  filterActivePathText: {
-    fontSize: 11,
-    color: "#06b6d4",
-    maxWidth: 140,
-  },
-  commitListScroll: {
-    flex: 1,
-  },
-  commitRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    height: ROW_HEIGHT,
-    paddingRight: 10,
-  },
-  commitRowSelected: {
-    backgroundColor: theme.colorScheme === "dark" ? "#2d4f7c" : "rgba(59, 130, 246, 0.16)",
-  },
-  commitRowSubjectCol: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-    minWidth: 0,
-    paddingLeft: 4,
-    paddingRight: 8,
-  },
-  commitSubjectText: {
-    flex: 1,
-    fontSize: 12.5,
-    color: theme.colors.foreground,
-    minWidth: 0,
-  },
-  commitSubjectTextSelected: {
-    color: theme.colorScheme === "dark" ? "#ffffff" : theme.colors.foreground,
-  },
-  inlineRefBadgesGroup: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    flexShrink: 0,
-  },
-  ndlRefBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 3,
-    backgroundColor: theme.colors.surface2,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    maxWidth: 150,
-  },
-  ndlRefBadgeHead: {
-    borderColor: "rgba(245, 158, 11, 0.45)",
-  },
-  ndlRefBadgeTag: {
-    borderColor: "rgba(244, 63, 94, 0.45)",
-  },
-  ndlRefBadgeText: {
-    fontSize: 11,
-    color: theme.colors.foregroundMuted,
-  },
-  commitAuthorCol: {
-    width: 110,
-    fontSize: 12,
-    color: theme.colors.foregroundMuted,
-    paddingRight: 8,
-    flexShrink: 0,
-  },
-  commitDateCol: {
-    width: 112,
-    fontSize: 12,
-    color: theme.colors.foregroundMuted,
-    textAlign: "right",
-    flexShrink: 0,
-  },
-  commitMetaSelected: {
-    color: theme.colorScheme === "dark" ? "#e2e8f0" : theme.colors.foreground,
-  },
-  rightColumn: {
-    width: 390,
-    backgroundColor: theme.colors.surface1,
-    flexDirection: "column",
-    minWidth: 0,
-  },
-  rightTopFilesPane: {
-    flex: 1.15,
-    flexDirection: "column",
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-    minHeight: 0,
-  },
-  rightFilesToolbar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 10,
-    height: 32,
-    backgroundColor: theme.colors.surface2,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  rightFilesToolbarLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    flex: 1,
-    minWidth: 0,
-  },
-  filesCountLabel: {
-    flexShrink: 0,
-    fontSize: 12,
-    color: theme.colors.foregroundMuted,
-    fontWeight: theme.fontWeight.medium,
-  },
-  contextModePill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    backgroundColor: theme.colors.surface0,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  contextModePillText: {
-    fontSize: 11,
-    fontFamily: theme.fontFamily.mono,
-    color: theme.colors.foreground,
-  },
-  rightFilesToolbarRight: {
-    flexShrink: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  openRepoDiffBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
-    backgroundColor: "rgba(16, 185, 129, 0.14)",
-    borderWidth: 1,
-    borderColor: "rgba(16, 185, 129, 0.4)",
-  },
-  openRepoDiffBtnText: {
-    fontSize: 11,
-    color: "#10b981",
-    fontWeight: theme.fontWeight.semibold,
-  },
-  iconToggleBtn: {
-    padding: 4,
-    borderRadius: 4,
-  },
-  iconToggleBtnActive: {
-    backgroundColor: "rgba(16, 185, 129, 0.14)",
-  },
-  rightFilesTreeScroll: {
-    flex: 1,
-    paddingVertical: 4,
-  },
-  fileDirBlock: {
-    marginBottom: 2,
-  },
-  fileDirHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    height: 24,
-    paddingHorizontal: 8,
-  },
-  fileDirPathText: {
-    flexShrink: 1,
-    fontSize: 12,
-    color: theme.colors.foreground,
-  },
-  fileDirCountText: {
-    fontSize: 11,
-    color: theme.colors.foregroundMuted,
-    marginLeft: 4,
-  },
-  fileTreeLeafRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    height: 24,
-    paddingHorizontal: 10,
-  },
-  fileTreeLeafIndented: {
-    paddingLeft: 28,
-  },
-  fileTreeLeafSelected: {
-    backgroundColor: theme.colorScheme === "dark" ? "#2d4f7c" : "rgba(59, 130, 246, 0.16)",
-  },
-  fileTreeLeafName: {
-    flex: 1,
-    fontSize: 12,
-    minWidth: 0,
-  },
-  fileTreeLeafDirHint: {
-    fontSize: 11,
-    color: theme.colors.foregroundMuted,
-    maxWidth: 110,
-  },
-  commitFileStats: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    flexShrink: 0,
-  },
-  statAdd: {
-    fontSize: 10,
-    fontFamily: theme.fontFamily.mono,
-    color: "#10b981",
-  },
-  statDel: {
-    fontSize: 10,
-    fontFamily: theme.fontFamily.mono,
-    color: "#f43f5e",
-  },
-  fileRowQuickDiffBtn: {
-    paddingHorizontal: 4,
-    paddingVertical: 2,
-    borderRadius: 3,
-  },
-  rightBottomDetailsPane: {
-    flex: 0.85,
-    backgroundColor: theme.colors.surface0,
-    flexDirection: "column",
-    minHeight: 0,
-  },
-  commitDetailsScroll: {
-    flex: 1,
-    padding: 12,
-  },
-  compactOpsStrip: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 4,
-    paddingBottom: 10,
-    marginBottom: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  compactOpPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 4,
-    backgroundColor: theme.colors.surface2,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  compactOpPillText: {
-    fontSize: 11,
-    color: theme.colors.foreground,
-  },
-  ndlCommitSubjectTitle: {
-    fontSize: 13.5,
-    fontWeight: theme.fontWeight.semibold,
-    color: theme.colors.foreground,
-    lineHeight: 19,
-    marginBottom: 8,
-  },
-  ndlCommitBodyText: {
-    fontSize: 12.5,
-    color: theme.colors.foregroundMuted,
-    lineHeight: 18,
-    marginBottom: 12,
-  },
-  ndlCommitFooterBlock: {
-    marginTop: 6,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.border,
-    gap: 4,
-  },
-  ndlCommitFooterLine: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 6,
-  },
-  ndlInlineShaBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  ndlInlineShaText: {
-    fontSize: 11.5,
-    fontFamily: theme.fontFamily.mono,
-    color: theme.colors.foregroundMuted,
-  },
-  ndlCommitMetaFooter: {
-    fontSize: 11.5,
-    color: theme.colors.foregroundMuted,
-  },
-  ndlInBranchesText: {
-    fontSize: 11,
-    color: theme.colors.foregroundMuted,
-  },
-  inlinePromptBox: {
-    marginBottom: 10,
-    padding: 8,
-    borderRadius: 4,
-    backgroundColor: theme.colors.surface1,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  resetModePrompt: {
-    gap: 6,
-  },
-  textInputPrompt: {
-    gap: 6,
-  },
-  promptTitle: {
-    fontSize: 11,
-    color: theme.colors.foreground,
-    fontWeight: theme.fontWeight.medium,
-  },
-  resetButtonsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  resetModeChoiceBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 4,
-    backgroundColor: theme.colors.surface2,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  resetModeChoiceDanger: {
-    borderColor: "#f43f5e",
-    backgroundColor: "rgba(244, 63, 94, 0.14)",
-  },
-  resetModeChoiceText: {
-    fontSize: 11,
-    fontWeight: theme.fontWeight.semibold,
-    color: theme.colors.foreground,
-  },
-  promptInputRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  promptInput: {
-    flex: 1,
-    minWidth: 0,
-    width: 0,
-    height: 26,
-    paddingHorizontal: 8,
-    borderRadius: 4,
-    backgroundColor: theme.colors.surface0,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    fontSize: 12,
-    color: theme.colors.foreground,
-    ...(isWeb ? ({ outlineStyle: "none" } as any) : null),
-  },
-  promptConfirmBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 4,
-    backgroundColor: "#10b981",
-  },
-  promptConfirmText: {
-    fontSize: 11,
-    fontWeight: theme.fontWeight.semibold,
-    color: "#0f172a",
-  },
-  promptCancelBtn: {
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-  },
-  promptCancelText: {
-    fontSize: 11,
-    color: theme.colors.foregroundMuted,
-  },
-  emptyCenterBox: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 16,
-  },
-  emptyFilesBox: {
-    padding: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  emptyText: {
-    fontSize: 12,
-    color: theme.colors.foregroundMuted,
-  },
-  errorText: {
-    fontSize: 12,
-    color: "#f43f5e",
-  },
-  repoDiffBackdrop: {
-    position: isWeb ? ("fixed" as unknown as "absolute") : "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "rgba(0, 0, 0, 0.82)",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 16,
-    zIndex: 100005,
-  },
-  repoDiffWindow: {
-    width: "100%",
-    maxWidth: 1680,
-    height: "96%",
-    backgroundColor: theme.colors.surface0,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    overflow: "hidden",
-    flexDirection: "column",
-  },
-  repoDiffHeaderBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 12,
-    height: 38,
-    backgroundColor: theme.colors.surface2,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  repoDiffHeaderLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    flex: 1,
-    minWidth: 0,
-  },
-  repoDiffWindowTitle: {
-    fontSize: 13,
-    fontWeight: theme.fontWeight.semibold,
-    color: theme.colors.foreground,
-  },
-  repoDiffNavGroup: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    backgroundColor: theme.colors.surface0,
-    padding: 2,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  repoDiffNavBtn: {
-    padding: 4,
-    borderRadius: 3,
-  },
-  repoDiffFileSwitcher: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: theme.colors.surface0,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    maxWidth: 520,
-  },
-  repoDiffFileCounterText: {
-    fontSize: 11.5,
-    fontFamily: theme.fontFamily.mono,
-    color: theme.colors.foregroundMuted,
-    maxWidth: 420,
-  },
-  repoDiffHeaderRight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  repoDiffBody: {
-    flex: 1,
-    minHeight: 0,
-    backgroundColor: theme.colors.surface0,
-  },
-  inlineBranchCheckoutBtn: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 3,
-    backgroundColor: "rgba(16, 185, 129, 0.16)",
-    borderWidth: 1,
-    borderColor: "rgba(16, 185, 129, 0.45)",
-  },
-  inlineBranchCheckoutText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.semibold,
-    color: "#10b981",
-  },
-  headerSwitchBranchBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
-    backgroundColor: "rgba(16, 185, 129, 0.18)",
-    borderWidth: 1,
-    borderColor: "rgba(16, 185, 129, 0.5)",
-  },
-  headerSwitchBranchBtnText: {
-    fontSize: 11,
-    fontWeight: theme.fontWeight.semibold,
-    color: "#10b981",
-  },
-  statusFeedbackBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    gap: 10,
-  },
-  statusFeedbackInfo: {
-    backgroundColor: "rgba(6, 182, 212, 0.14)",
-    borderBottomColor: "rgba(6, 182, 212, 0.35)",
-  },
-  statusFeedbackSuccess: {
-    backgroundColor: "rgba(16, 185, 129, 0.14)",
-    borderBottomColor: "rgba(16, 185, 129, 0.35)",
-  },
-  statusFeedbackError: {
-    backgroundColor: "rgba(244, 63, 94, 0.16)",
-    borderBottomColor: "rgba(244, 63, 94, 0.4)",
-  },
-  statusFeedbackText: {
-    fontSize: 11.5,
-    fontWeight: theme.fontWeight.medium,
-    color: theme.colors.foreground,
-    flex: 1,
-  },
-  topPromptBar: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    backgroundColor: theme.colors.surface1,
-    borderBottomWidth: 1,
-    borderBottomColor: "#3b82f6",
-  },
-  topPromptRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    flexWrap: "wrap",
-  },
-  topPromptTitle: {
-    fontSize: 11.5,
-    fontWeight: theme.fontWeight.semibold,
-    color: theme.colors.foreground,
-  },
-  topPromptMessage: {
-    fontSize: 11.5,
-    color: theme.colors.foregroundMuted,
-    flex: 1,
-    minWidth: 180,
-  },
-  promptConfirmDangerBtn: {
-    backgroundColor: "#f43f5e",
-  },
-  resetFiltersBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 4,
-    backgroundColor: theme.colors.surface2,
-    borderWidth: 1,
-    borderColor: "#3b82f6",
-  },
-  resetFiltersBtnText: {
-    fontSize: 11.5,
-    fontWeight: theme.fontWeight.medium,
-    color: "#3b82f6",
-  },
-  inlineBranchActionStrip: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    marginHorizontal: 8,
-    marginBottom: 4,
-    borderRadius: 6,
-    backgroundColor: theme.colors.surface0,
-    borderWidth: 1,
-    borderColor: "rgba(6, 182, 212, 0.28)",
-  },
-  inlineBranchMergeBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    backgroundColor: "rgba(6, 182, 212, 0.16)",
-    borderWidth: 1,
-    borderColor: "rgba(6, 182, 212, 0.45)",
-  },
-  inlineBranchMergeText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.semibold,
-    color: "#06b6d4",
-  },
-  inlineBranchNeutralBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    backgroundColor: "rgba(148, 163, 184, 0.14)",
-    borderWidth: 1,
-    borderColor: "rgba(148, 163, 184, 0.32)",
-  },
-  inlineBranchNeutralText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.medium,
-    color: theme.colors.foregroundMuted,
-  },
-  inlineBranchDangerBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    backgroundColor: "rgba(244, 63, 94, 0.15)",
-    borderWidth: 1,
-    borderColor: "rgba(244, 63, 94, 0.4)",
-  },
-  inlineBranchDangerText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.medium,
-    color: "#f43f5e",
-  },
-  headerMergeBranchBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
-    backgroundColor: "rgba(6, 182, 212, 0.18)",
-    borderWidth: 1,
-    borderColor: "rgba(6, 182, 212, 0.5)",
-  },
-  headerMergeBranchBtnText: {
-    fontSize: 11,
-    fontWeight: theme.fontWeight.semibold,
-    color: "#06b6d4",
-  },
-}));
 
 export type PyCharmGitModalProps = NdlGitModalProps;
 export const PyCharmGitModal = NdlGitModal;

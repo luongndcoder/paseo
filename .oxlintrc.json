@@ -1445,7 +1445,10 @@
     // baseline; keep their behavior stable while upstream rules are backfilled.
     {
       "files": [
-        "packages/app/src/git/ndl-git/**/*.{ts,tsx}",
+        "packages/app/src/git/ndl-git/ndl-git-modal.tsx",
+        "packages/app/src/git/ndl-git/merge-conflict-resolver-modal.tsx",
+        "packages/app/src/git/ndl-git/split-diff-viewer.tsx",
+        "packages/app/src/git/ndl-git/git-blame-modal.tsx",
         "packages/app/src/git/diff-pane.tsx",
         "packages/app/src/git/file-header.tsx",
         "packages/app/src/git/diff-folder-row.tsx",

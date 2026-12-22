@@ -15,6 +15,8 @@ export const GRAPH_LANE_COLORS = [
   "#14b8a6", // Teal
 ] as const;
 
+export const COMMIT_ROW_HEIGHT = 28;
+
 export interface GraphSegment {
   fromLane: number;
   toLane: number;
